@@ -1,0 +1,16 @@
+/dist/
+/node_modules/
+/_sources/
+/assets/~og_sources/
+/assets/banners/originals/
+/assets/ships/ship_preview/resources/
+/.codex/
+.env
+.env.*
+*.pfx
+*.p12
+*.key
+*.pem
+character-profiles.json
+saved-fits.json
+*.log

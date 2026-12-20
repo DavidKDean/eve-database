@@ -1,0 +1,25 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+if (process.isMainFrame && location.protocol === 'file:') {
+  contextBridge.exposeInMainWorld('eveDesktop', {
+    checkForUpdates: process.platform === 'win32' ? () => ipcRenderer.invoke('app-settings:check-updates') : undefined,
+    openModelPacks: () => ipcRenderer.invoke('app-settings:open-model-packs'),
+    startShipPreviewLoad: () => ipcRenderer.invoke('ship-preview:start'),
+    saveShipSnapshot: request => ipcRenderer.invoke('ship-snapshot:save', request),
+    finishShipPreviewLoad: id => ipcRenderer.send('ship-preview:loaded', id)
+  });
+  contextBridge.exposeInMainWorld('eveLocalFits', request => ipcRenderer.invoke('local-fits', request));
+  contextBridge.exposeInMainWorld('eveCombatActivity', request => ipcRenderer.invoke('combat-map:activity', request));
+  contextBridge.exposeInMainWorld('eveOpenKillmail', id => ipcRenderer.invoke('combat-map:open-killmail', id));
+  contextBridge.exposeInMainWorld('eveCharacters', {
+    load: () => ipcRenderer.invoke('character-profiles:load'),
+    connect: options => ipcRenderer.invoke('character-profiles:connect', options),
+    cancel: () => ipcRenderer.invoke('character-profiles:cancel'),
+    refresh: id => ipcRenderer.invoke('character-profiles:refresh', id),
+    disconnect: id => ipcRenderer.invoke('character-profiles:disconnect', id),
+    listFittings: id => ipcRenderer.invoke('character-profiles:list-fittings', id),
+    saveFitting: fit => ipcRenderer.invoke('character-profiles:save-fitting', fit),
+    deleteFitting: fit => ipcRenderer.invoke('character-profiles:delete-fitting', fit),
+    lookup: name => ipcRenderer.invoke('character-profiles:lookup', name)
+  });
+}

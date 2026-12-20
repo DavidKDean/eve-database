@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ship 3D View</title>
+  <link rel="stylesheet" href="preview.css?v=optional-controls">
+  <script src="vendor/ccpwgl2_int.min.js?rev=particle-distortion-pass" defer></script>
+  <script src="preview.js?rev=idle-exhaust-plumes" defer></script>
+</head>
+<body>
+  <canvas id="ship" tabindex="0" aria-label="Interactive ship model"></canvas>
+  <div id="preview-background" hidden>
+    <select id="background-select" aria-label="Background" aria-describedby="background-status">
+      <option value="blue">Blue Nebula</option>
+      <option value="amarr">Amarr</option>
+      <option value="caldari">Caldari</option>
+      <option value="gallente">Gallente</option>
+      <option value="minmatar">Minmatar</option>
+    </select>
+    <span id="background-status" role="status"></span>
+  </div>
+  <button id="reset-view" type="button" hidden>Reset View</button>
+  <p id="subsystem-status" role="status" hidden>Subsystem preview unavailable.</p>
+</body>
+</html>

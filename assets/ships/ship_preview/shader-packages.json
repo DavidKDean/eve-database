@@ -1,0 +1,92 @@
+{
+  "skinned_quadv5": {
+    "forward": {
+      "16": "shaders/skinned_quadv5-fc48059979392ab4379ff1091f3b16c4-forward.bin.gz",
+      "32": "shaders/skinned_quadv5-fc48059979392ab4379ff1091f3b16c4-forward.bin.gz"
+    },
+    "none": {
+      "16": "shaders/skinned_quadv5-fc48059979392ab4379ff1091f3b16c4-none.bin.gz",
+      "32": "shaders/skinned_quadv5-fc48059979392ab4379ff1091f3b16c4-none.bin.gz"
+    }
+  },
+  "skinned_quadsailsv5": {
+    "forward": {
+      "16": "shaders/skinned_quadsailsv5-7400779dda51e511e35e837e8948b263-forward.bin.gz",
+      "32": "shaders/skinned_quadsailsv5-7400779dda51e511e35e837e8948b263-forward.bin.gz"
+    },
+    "none": {
+      "16": "shaders/skinned_quadsailsv5-7400779dda51e511e35e837e8948b263-none.bin.gz",
+      "32": "shaders/skinned_quadsailsv5-7400779dda51e511e35e837e8948b263-none.bin.gz"
+    }
+  },
+  "quadv5": {
+    "forward": {
+      "16": "shaders/quadv5-d8629668ff20f2a5b117f71666a6fe9f-forward.bin.gz",
+      "32": "shaders/quadv5-d8629668ff20f2a5b117f71666a6fe9f-forward.bin.gz"
+    },
+    "none": {
+      "16": "shaders/quadv5-d8629668ff20f2a5b117f71666a6fe9f-none.bin.gz",
+      "32": "shaders/quadv5-d8629668ff20f2a5b117f71666a6fe9f-none.bin.gz"
+    }
+  },
+  "quadsailsv5": {
+    "forward": {
+      "16": "shaders/quadsailsv5-f64cc262c67d71f91f1dfce097811450-forward.bin.gz",
+      "32": "shaders/quadsailsv5-f64cc262c67d71f91f1dfce097811450-forward.bin.gz"
+    },
+    "none": {
+      "16": "shaders/quadsailsv5-f64cc262c67d71f91f1dfce097811450-none.bin.gz",
+      "32": "shaders/quadsailsv5-f64cc262c67d71f91f1dfce097811450-none.bin.gz"
+    }
+  },
+  "quadglassv5": {
+    "forward": {
+      "16": "shaders/quadglassv5-2bb49684fc0800f58576069e6646cf0f-forward.bin.gz",
+      "32": "shaders/quadglassv5-2bb49684fc0800f58576069e6646cf0f-forward.bin.gz"
+    },
+    "none": {
+      "16": "shaders/quadglassv5-2bb49684fc0800f58576069e6646cf0f-none.bin.gz",
+      "32": "shaders/quadglassv5-2bb49684fc0800f58576069e6646cf0f-none.bin.gz"
+    }
+  },
+  "skinned_quadglassv5": {
+    "forward": {
+      "16": "shaders/skinned_quadglassv5-8d6333df2e233c839a7745714c5d53b1-forward.bin.gz",
+      "32": "shaders/skinned_quadglassv5-8d6333df2e233c839a7745714c5d53b1-forward.bin.gz"
+    },
+    "none": {
+      "16": "shaders/skinned_quadglassv5-8d6333df2e233c839a7745714c5d53b1-none.bin.gz",
+      "32": "shaders/skinned_quadglassv5-8d6333df2e233c839a7745714c5d53b1-none.bin.gz"
+    }
+  },
+  "quaddetailv5": {
+    "forward": {
+      "16": "shaders/quaddetailv5-83c8fc0546cc106cf4c8167dce7673c6-forward.bin.gz",
+      "32": "shaders/quaddetailv5-83c8fc0546cc106cf4c8167dce7673c6-forward.bin.gz"
+    },
+    "none": {
+      "16": "shaders/quaddetailv5-83c8fc0546cc106cf4c8167dce7673c6-none.bin.gz",
+      "32": "shaders/quaddetailv5-83c8fc0546cc106cf4c8167dce7673c6-none.bin.gz"
+    }
+  },
+  "skinned_quaddetailv5": {
+    "forward": {
+      "16": "shaders/skinned_quaddetailv5-ea882b9fa0fab0227ba10980092b2bef-forward.bin.gz",
+      "32": "shaders/skinned_quaddetailv5-ea882b9fa0fab0227ba10980092b2bef-forward.bin.gz"
+    },
+    "none": {
+      "16": "shaders/skinned_quaddetailv5-ea882b9fa0fab0227ba10980092b2bef-none.bin.gz",
+      "32": "shaders/skinned_quaddetailv5-ea882b9fa0fab0227ba10980092b2bef-none.bin.gz"
+    }
+  },
+  "skinned_quadv5.sm_depth": {
+    "forward": {
+      "16": "shaders/skinned_quadv5.sm_depth-958b8d06f834ec157f9f28a91c570bdf-forward.bin.gz",
+      "32": "shaders/skinned_quadv5.sm_depth-958b8d06f834ec157f9f28a91c570bdf-forward.bin.gz"
+    },
+    "none": {
+      "16": "shaders/skinned_quadv5.sm_depth-958b8d06f834ec157f9f28a91c570bdf-none.bin.gz",
+      "32": "shaders/skinned_quadv5.sm_depth-958b8d06f834ec157f9f28a91c570bdf-none.bin.gz"
+    }
+  }
+}

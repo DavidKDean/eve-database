@@ -1,0 +1,65 @@
+{
+  "name": "eve-database-electron",
+  "version": "1.0.2",
+  "description": "An offline EVE reference database for ships, skills, and more",
+  "main": "js/main.js",
+  "private": true,
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "start": "electron .",
+    "browser": "electron . --browser",
+    "build": "electron-builder",
+    "build:win": "electron-builder --win nsis --x64 --publish never",
+    "build:win:zip": "electron-builder --win zip"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.0.12"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.2",
+    "tar": "8.1.10"
+  },
+  "build": {
+    "appId": "local.evedatabase",
+    "productName": "EVE Database",
+    "publish": {
+      "provider": "github",
+      "owner": "DavidKDean",
+      "repo": "eve-database"
+    },
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "index.html",
+      "js/**/*",
+      "css/**/*",
+      "README.md",
+      "data/**/*",
+      "!data/item-catalogue.js",
+      "!data/module-details.js",
+      "!data/fitting-dogma-attribute-definitions.js",
+      "!data/fitting-resource-effects.js",
+      "!data/fitting-resources.js",
+      "assets/**/*",
+      "!assets/ships/ship_preview/resources{,/**}",
+      "!assets/banners/originals{,/**}",
+      "!assets/banners/blueprints_books_transparent.webp",
+      "!assets/~og_sources{,/**}"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "assets/branding/app_icon_ed.ico"
+    },
+    "nsis": {
+      "artifactName": "${productName} Setup ${version}.${ext}",
+      "runAfterFinish": false
+    }
+  },
+  "dependencies": {
+    "electron-updater": "6.8.3"
+  }
+}

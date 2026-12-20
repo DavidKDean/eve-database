@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data: blob: https://images.evetech.net/characters/ https://images.evetech.net/types/; connect-src 'self' https://images.evetech.net/characters/ https://esi.evetech.net/markets/prices https://esi.evetech.net/markets/10000002/orders https://esi.evetech.net/industry/systems; frame-src 'self' http://127.0.0.1:*;">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="An offline EVE reference database that grows as you add ships, skills, and more.">
+  <title>EVE Database</title>
+  <script src="js/ship-preview-preload.js" async></script>
+  <link rel="icon" href="assets/branding/app_icon_ed.ico" type="image/x-icon">
+  <link rel="stylesheet" href="css/styles.css?v=page-top-alignment">
+  <script src="data/local-artwork.js?v=uniform-webp" defer></script>
+  <script src="data/skill_certificates.js" defer></script>
+  <script src="data/ship_helpers.js" defer></script>
+  <script src="data/ship-attribute-icons.js?v=module-attribute-layout" defer></script>
+  <script src="data/ships/amarr_empire_ships.js?v=avatar-requirement-order" defer></script>
+  <script src="data/ships/gallente_federation_ships.js?v=atron-20261125" defer></script>
+  <script src="data/ships/caldari_state_ships.js" defer></script>
+  <script src="data/ships/serpentis_ships.js" defer></script>
+  <script src="data/ships/minmatar_republic_ships.js?v=freki-long-axis" defer></script>
+  <script src="data/ships/sanshas_nation_ships.js" defer></script>
+  <script src="data/ships/angel_cartel_ships.js" defer></script>
+  <script src="data/ships/blood_raiders_ships.js" defer></script>
+  <script src="data/ships/guristas_ships.js" defer></script>
+  <script src="data/ships/mordus_legion_ships.js" defer></script>
+  <script src="data/ships/society_of_conscious_thought_ships.js" defer></script>
+  <script src="data/ships/capsule.js" defer></script>
+  <script src="data/skills.js" defer></script>
+  <script src="data/ship_type_ids.js" defer></script>
+  <script src="data/ship-long-axes.js" defer></script>
+  <script src="data/ship-data.js?v=client-skill-order" defer></script>
+  <script src="data/ship-tree-layout.js" defer></script>
+  <script src="data/ship-tree-group-details.js" defer></script>
+  <script src="data/ship-quotes.js" defer></script>
+  <script src="data/celestial-viewer.js" defer></script>
+  <script src="data/catalog-icons.js" defer></script>
+  <script src="data/planning-data.js?v=20261217T111834Z" defer></script>
+  <script src="data/module-categories.js?v=20261217T111834Z" defer></script>
+  <script src="data/fitting-module-icons.js" defer></script>
+  <script src="js/market-prices.js?v=jita-breakdown" defer></script>
+  <script src="js/ship-tree.js?v=viewport-snapshots" defer></script>
+  <script src="js/character-profiles.js?v=training-queue-confirmation" defer></script>
+  <script src="js/skill-training.js?v=verified-core-plan-targets" defer></script>
+  <script src="js/catalogue.js?v=bundled-blueprint-icons" defer></script>
+  <script src="js/ship-fitting.js?v=shared-local-catalogue-icons" defer></script>
+  <script src="data/ship-preview-catalogue.js" defer></script>
+  <script src="js/ship-model.js?v=killmail-initial-render-buffer" defer></script>
+  <script src="data/ship-skins.js" defer></script>
+  <script src="js/combat-map.js?v=combat-coverage-tooltip" defer></script>
+  <script src="js/renderer.js?v=desktop-settings" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <h1 class="topbar-brand">
+        <button type="button" class="brand-home-button" data-database-view="home" aria-label="EVE DATABASE Home" title="Home">
+          <img class="brand-icon" src="assets/branding/app_icon_ed.png" width="42" height="42" alt="">
+        </button>
+      </h1>
+      <nav class="topbar-sections" id="topbar-sections" aria-label="Main sections" hidden></nav>
+      <div class="topbar-actions">
+        <button id="back-button" class="top-action" type="button" disabled>← Back</button>
+      </div>
+    </header>
+
+    <main id="database-hub" tabindex="-1" hidden>
+      <div id="database-content"></div>
+    </main>
+
+    <main id="catalog-view" aria-label="Ship Catalog" hidden>
+      <section class="toolbar" aria-label="Catalog tools">
+        <label class="search-wrap"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Search your ships…" autocomplete="off"></label>
+        <label class="filter-wrap"><span class="sr-only">Filter by faction</span><select id="faction-filter"><option value="">All factions</option></select></label>
+        <label class="filter-wrap"><span class="sr-only">Filter by ship class</span><select id="class-filter"><option value="">All ship classes</option></select></label>
+        <span class="ship-count" id="ship-count">0 ships</span>
+      </section>
+      <div id="catalog-faction-tabs" class="catalog-faction-tabs" role="tablist" aria-label="Ship faction groups">
+        <button type="button" role="tab" id="catalog-empire-tab" data-catalog-tab="empire" aria-controls="catalog-empire-panel" aria-selected="true">Empire Faction Ships</button>
+        <button type="button" role="tab" id="catalog-pirate-tab" data-catalog-tab="pirate" aria-controls="catalog-pirate-panel" aria-selected="false" tabindex="-1">Pirate Faction Ships</button>
+        <button type="button" role="tab" id="catalog-other-tab" data-catalog-tab="other" aria-controls="catalog-other-panel" aria-selected="false" tabindex="-1">Other Faction Ships</button>
+      </div>
+      <div id="ship-list" class="ship-catalog" aria-live="polite">
+        <div role="tabpanel" id="catalog-empire-panel" aria-labelledby="catalog-empire-tab">
+          <section id="empty-state" class="empty-state" hidden>
+            <div class="empty-icon" aria-hidden="true">◇</div><h3>No ship records available</h3>
+            <p>No bundled ship records could be loaded.</p>
+          </section>
+        </div>
+        <div role="tabpanel" id="catalog-pirate-panel" aria-labelledby="catalog-pirate-tab" hidden></div>
+        <div role="tabpanel" id="catalog-other-panel" aria-labelledby="catalog-other-tab" hidden></div>
+      </div>
+    </main>
+
+    <main id="page-view" class="page-view" hidden>
+      <article id="ship-page" class="ship-page"></article>
+    </main>
+    <footer class="app-footer">
+      <div id="profile-quick-switch" hidden>
+        <div class="profile-quick-switch-options" id="profile-quick-switch-options" role="group" aria-label="Switch character"></div>
+      </div>
+      <button class="quiet-button footer-profile-gear" type="button" data-open-profiles aria-haspopup="dialog" aria-controls="character-profiles" aria-label="Settings" title="Settings">
+        <img src="assets/icons/ui/settings.webp" width="16" height="16" alt="">
+      </button>
+    </footer>
+
+  </div>
+  <dialog id="character-profiles" class="profile-dialog" aria-labelledby="character-profiles-title">
+    <header class="profile-heading">
+      <h2 id="character-profiles-title">Character Profiles</h2>
+      <form method="dialog"><button type="submit" class="quiet-button">Close</button></form>
+    </header>
+    <div id="linked-character-controls" hidden>
+      <p id="character-sign-in-hint" class="subhead profile-description">Connect an EVE pilot to load their skills and training queue.</p>
+      <div class="profile-actions profile-connect-actions">
+        <button id="connect-eve-character" class="primary-button" type="button">Connect EVE Character</button>
+        <button id="open-character-lookup" class="quiet-button" type="button" aria-haspopup="dialog" aria-controls="character-lookup-dialog" hidden>Look up a public character</button>
+        <button id="cancel-eve-sign-in" class="quiet-button" type="button" hidden>Cancel sign-in</button>
+      </div>
+    </div>
+    <div id="character-desktop-note" hidden>
+      <p class="subhead profile-description">To connect an EVE pilot, run <code>npm run browser</code> from the app folder, then use the browser page it opens. Opening <code>index.html</code> directly cannot handle sign-in.</p>
+      <a class="quiet-button profile-browser-link" href="http://127.0.0.1:47654/">Open Browser App</a>
+    </div>
+    <div id="active-character-controls" class="profile-section" hidden>
+      <label id="active-character-label" class="field" for="active-character-profile" hidden>Active pilot</label>
+      <div class="profile-actions">
+        <h3 id="active-character-name" class="profile-pilot-name" hidden></h3>
+        <select id="active-character-profile" hidden></select>
+        <button id="refresh-character-profile" class="quiet-button" type="button" hidden>Refresh</button>
+        <button id="update-character-permissions" class="quiet-button" type="button" hidden>Update EVE Permissions</button>
+        <button id="remove-character-profile" class="quiet-button" type="button" hidden>Disconnect</button>
+      </div>
+      <div id="character-profile-summary"></div>
+    </div>
+    <p id="character-profile-status" class="subhead" role="status"></p>
+    <section id="desktop-app-settings" class="profile-section" hidden>
+      <h3>App settings</h3>
+      <div class="profile-actions">
+        <button id="check-app-updates" class="quiet-button" type="button" hidden>Check for updates</button>
+        <button id="open-model-packs" class="quiet-button" type="button" hidden>Open 3D model packs folder</button>
+      </div>
+    </section>
+    <div class="profile-market-status">
+      <span id="market-price-status" class="footer-status market-price-status" aria-describedby="market-price-updated">
+        <span id="market-price-status-text" role="status">Checking ESI prices…</span>
+        <time class="market-price-time" id="market-price-updated" role="tooltip" hidden></time>
+      </span>
+    </div>
+  </dialog>
+  <dialog id="character-lookup-dialog" class="profile-dialog" aria-labelledby="character-lookup-title">
+    <header class="profile-heading">
+      <h2 id="character-lookup-title">Look up a public character</h2>
+      <form method="dialog"><button class="quiet-button" type="submit">Close</button></form>
+    </header>
+    <form id="lookup-character-profile" class="profile-actions">
+      <label class="sr-only" for="eve-pilot-name">Exact pilot name</label>
+      <input id="eve-pilot-name" maxlength="64" placeholder="Exact pilot name" required autofocus>
+      <button class="quiet-button" type="submit">Look up</button>
+    </form>
+    <p id="character-lookup-status" class="subhead" role="status"></p>
+    <div id="public-character-profile"></div>
+  </dialog>
+  <svg class="skillbook-palette" width="0" height="0" aria-hidden="true">
+    <defs>
+      <filter id="skillbook-white" color-interpolation-filters="sRGB">
+        <feFlood flood-color="#fff"/>
+        <feComposite in2="SourceAlpha" operator="in"/>
+      </filter>
+      <filter id="ship-tree-ready-turn" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+        <feOffset in="SourceAlpha" dx="-2" dy="-2" result="outer-edge"/>
+        <feOffset in="SourceAlpha" dx="-1" dy="-1" result="inner-edge"/>
+        <feOffset in="SourceAlpha" dx="1" dy="1" result="opposite-edge"/>
+        <feMerge result="stroke">
+          <feMergeNode in="SourceAlpha"/>
+          <feMergeNode in="outer-edge"/>
+          <feMergeNode in="inner-edge"/>
+          <feMergeNode in="opposite-edge"/>
+        </feMerge>
+        <feFlood flood-color="#92afbf"/>
+        <feComposite in2="stroke" operator="in"/>
+      </filter>
+    </defs>
+  </svg>
+  <div id="skill-details-stack" class="skill-details-stack" hidden>
+    <section id="skill-details" class="skill-details" role="dialog" aria-labelledby="skill-details-title" hidden></section>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
