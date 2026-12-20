@@ -153,6 +153,7 @@ app.whenReady().then(() => {
   ipcMain.handle('local-fits', (event, request) =>
     isAppFrame(event) ? localFitAction(request) : { error: 'Request denied.' });
   const appSettings = createAppSettings(modelPackDirectory);
+  ipcMain.handle('app-settings:version', event => isAppFrame(event) ? app.getVersion() : undefined);
   ipcMain.handle('app-settings:check-updates', event => {
     if (process.platform === 'win32' && isAppFrame(event)) {
       return appSettings.checkForUpdates(BrowserWindow.fromWebContents(event.sender));

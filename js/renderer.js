@@ -2826,6 +2826,14 @@ showDatabase('home', false);
 warmShipPreviewEngine(databaseHub);
 startCharacterProfiles();
 const desktopSettings = document.getElementById('desktop-app-settings');
+if (window.eveDesktop?.getVersion) {
+  void window.eveDesktop.getVersion().then(version => {
+    if (!version) return;
+    const label = document.getElementById('app-version');
+    label.textContent = `Version ${version}`;
+    label.hidden = false;
+  }).catch(error => console.warn('Could not load app version', error));
+}
 for (const [id, action] of [
   ['check-app-updates', window.eveDesktop?.checkForUpdates],
   ['open-model-packs', window.eveDesktop?.openModelPacks]

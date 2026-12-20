@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 if (process.isMainFrame && location.protocol === 'file:') {
   contextBridge.exposeInMainWorld('eveDesktop', {
+    getVersion: () => ipcRenderer.invoke('app-settings:version'),
     checkForUpdates: process.platform === 'win32' ? () => ipcRenderer.invoke('app-settings:check-updates') : undefined,
     openModelPacks: () => ipcRenderer.invoke('app-settings:open-model-packs'),
     startShipPreviewLoad: () => ipcRenderer.invoke('ship-preview:start'),
