@@ -10,7 +10,7 @@
 
 Both commands load the workspace source. Reload the browser after frontend edits. Restart the local browser command after changes to the server or its list of allowed frontend scripts.
 
-Run `npm run build:win` to build the Windows Setup executable in `dist/`. Install it over an existing installation to move to the updater-enabled build. Keep the app ID, package name and installation directory stable across releases.
+Run `npm run build:win` to create Setup, its block map, and `latest.yml` in `dist/v<version>/`. The build verifies the installer before replacing the same version or removing recognized older distributions. A failed build leaves the previous distribution available. Keep the app ID, package name and installation directory stable across releases.
 
 For a hosted build, use `npm run build:win -- --config.publish.provider=generic --config.publish.url=https://your-release-host.example/path`. Upload the Setup executable and its block map to that URL, then publish the generated `latest.yml` after both files are available. Keep versioned assets available for differential downloads. Use a Windows signing certificate for publicly distributed builds. The build command creates the files locally and leaves publishing to the release operator.
 

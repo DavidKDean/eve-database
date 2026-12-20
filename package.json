@@ -11,7 +11,7 @@
     "start": "electron .",
     "browser": "electron . --browser",
     "build": "electron-builder",
-    "build:win": "electron-builder --win nsis --x64 --publish never",
+    "build:win": "node scripts/build-windows.js",
     "build:win:zip": "electron-builder --win zip"
   },
   "devDependencies": {
@@ -55,7 +55,7 @@
       "icon": "assets/branding/app_icon_ed.ico"
     },
     "nsis": {
-      "artifactName": "${productName} Setup ${version}.${ext}",
+      "artifactName": "EVE-Database-Setup-${version}.${ext}",
       "runAfterFinish": false
     }
   },
