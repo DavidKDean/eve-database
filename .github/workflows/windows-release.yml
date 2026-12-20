@@ -1,0 +1,74 @@
+name: Windows release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event.deleted != true
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Check version
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $locked = Get-Content package-lock.json -Raw | ConvertFrom-Json -AsHashtable
+          if ($version -notmatch '^\d+\.\d+\.\d+$' -or $locked.version -ne $version -or
+              $locked.packages[''].version -ne $version) {
+            throw 'Expected the same stable version in package.json and package-lock.json.'
+          }
+          if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF_NAME -cne "v$version") {
+            throw "The release tag must be v$version."
+          }
+
+      - run: npm ci
+      - run: node scripts/data/check-fitting-dogma.js
+      - run: npm run build:win
+
+      - name: Verify installer and updater files
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $installer = Get-Item -LiteralPath "dist/EVE Database Setup $version.exe"
+          $blockMap = Get-Item -LiteralPath "$($installer.FullName).blockmap"
+          $manifest = Get-Content -LiteralPath dist/latest.yml -Raw
+          $assetName = $installer.Name.Replace(' ', '-')
+          $hash = Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA512
+          $digest = [Convert]::ToBase64String([Convert]::FromHexString($hash.Hash))
+          if ($installer.Length -ge 2GB -or $blockMap.Length -eq 0 -or
+              $manifest -notmatch "(?m)^version: $([regex]::Escape($version))\r?$" -or
+              $manifest -notmatch "(?m)^path: $([regex]::Escape($assetName))\r?$" -or
+              $manifest -notmatch "(?m)^sha512: $([regex]::Escape($digest))\r?$") {
+            throw 'The installer, block map, and update manifest did not pass verification.'
+          }
+          Rename-Item -LiteralPath $installer.FullName -NewName $assetName
+          Rename-Item -LiteralPath $blockMap.FullName -NewName "$assetName.blockmap"
+
+      - name: Publish GitHub release
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          $asset = "dist/EVE-Database-Setup-$version.exe"
+          gh release create $env:GITHUB_REF_NAME $asset "$asset.blockmap" dist/latest.yml `
+            --repo $env:GITHUB_REPOSITORY --verify-tag --latest `
+            --title "EVE Database $version" --notes-from-tag
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub release publication failed.' }

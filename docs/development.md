@@ -14,7 +14,9 @@ Run `npm run build:win` to build the Windows Setup executable in `dist/`. Instal
 
 For a hosted build, use `npm run build:win -- --config.publish.provider=generic --config.publish.url=https://your-release-host.example/path`. Upload the Setup executable and its block map to that URL, then publish the generated `latest.yml` after both files are available. Keep versioned assets available for differential downloads. Use a Windows signing certificate for publicly distributed builds. The build command creates the files locally and leaves publishing to the release operator.
 
-The Windows build uses [GitHub Releases](https://github.com/DavidKDean/eve-database/releases) for updates. Attach the executable, block map, and `latest.yml` to the matching version tag. The model archives can be attached to their own release and reused across app versions.
+The [Windows release workflow](../.github/workflows/windows-release.yml) builds and publishes updates to [GitHub Releases](https://github.com/DavidKDean/eve-database/releases). Update the version in `package.json` and `package-lock.json`, commit it, then push a matching stable tag such as `v1.0.3`. The workflow runs the fitting regression, verifies the installer against `latest.yml`, and publishes Setup, its block map, and the manifest. An annotated Git tag supplies the release notes. Running the workflow manually builds and verifies the files without publishing.
+
+The [model packs release](https://github.com/DavidKDean/eve-database/releases/tag/models-v1) is managed separately and can be reused across app versions.
 
 In the installed app, open the **Settings** gear and choose **Check for updates**. Choose **Download**, then **Restart to update**. Characters, saved fits, and training plans are stored in the Windows user profile and are retained during the upgrade.
 
