@@ -18,6 +18,8 @@ The [Windows release workflow](../.github/workflows/windows-release.yml) builds 
 
 The [model packs release](https://github.com/DavidKDean/eve-database/releases/tag/models-v1) is managed separately and can be reused across app versions.
 
+If publishing a tag fails before the release is created, run **Windows release** from `main` with the existing tag in the **release_tag** field. The workflow checks out and verifies that tag before publishing.
+
 In the installed app, open the **Settings** gear and choose **Check for updates**. Choose **Download**, then **Restart to update**. Characters, saved fits, and training plans are stored in the Windows user profile and are retained during the upgrade.
 
 Run `npm run build:win:zip` for an extract-and-run Windows build. Extract the ZIP to a folder, then open `EVE Database.exe`.
