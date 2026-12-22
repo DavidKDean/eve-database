@@ -12,7 +12,11 @@ async function run() {
   const directory = path.join(root, 'app');
   const executable = path.join(directory, 'EVE Database.exe');
   const installer = spawn(process.argv[2], ['/S', '/D=' + directory], { windowsVerbatimArguments: true, stdio: 'ignore' });
-  assert.equal((await once(installer, 'exit'))[0], 0);
+  console.log('Installing baseline on the disposable runner.');
+  const installationTimeout = setTimeout(() => installer.kill(), 180_000);
+  try { assert.equal((await once(installer, 'exit'))[0], 0); }
+  finally { clearTimeout(installationTimeout); }
+  console.log('Baseline installer exited successfully.');
   const installProfile = path.join(process.env.APPDATA, 'EVE Database');
   const pilot = { id: 90000771, name: 'Release smoke pilot' };
   const fit = { id: 'update-probe', name: 'Smoke fit', hull: 'Raven', slots: Array(7).fill('') };
@@ -24,6 +28,7 @@ async function run() {
   await fs.writeFile(path.join(installProfile, 'character-profiles.json'), JSON.stringify({ characters: [{ profile: pilot }] }));
   const child = spawn(executable, ['--inspect=47664', '--remote-debugging-port=47665'], { stdio: 'ignore' });
   const exited = once(child, 'exit');
+  child.unref();
   const findTarget = async (port, select) => {
     const targets = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json();
     return targets.find(select)?.webSocketDebuggerUrl;
@@ -32,6 +37,7 @@ async function run() {
   const renderer = await openDevTools(await waitFor(() => findTarget(47665, entry => entry.type === 'page' && entry.url.startsWith('file:')), 'desktop window'));
   const report = path.join(root, 'dialogs.log');
   try {
+    console.log('Connected to both installed app inspectors.');
     assert.equal(await main.evaluate("process.mainModule.require('electron').app.getVersion()"), '1.0.3');
     assert.equal((await main.evaluate("process.mainModule.require('electron').app.getPath('userData')")).toLowerCase(), installProfile.toLowerCase());
     await waitFor(() => renderer.evaluate("!!window.eveDesktop && !!document.getElementById('check-app-updates')"), 'Settings action');
@@ -57,6 +63,7 @@ async function run() {
     assert.match(dialogs, /1\.0\.4 is available/);
     assert.match(dialogs, /The update is ready/);
     console.log('Settings found 1.0.4 and downloaded it.');
+    await waitFor(() => child.exitCode !== null || child.signalCode !== null, 'old desktop app to exit', 45_000);
     assert.deepEqual(await exited, [0, null]);
   } finally {
     main.close();
@@ -79,5 +86,6 @@ async function run() {
   console.log('Automatic restart ran 1.0.4. Character, fit, training plan, and existing model-pack fixture all survived.');
 }
 
-run().catch(error => { console.error(error); process.exitCode = 1; });
+run().catch(error => { console.error(error); process.exit(1); });
+
 
