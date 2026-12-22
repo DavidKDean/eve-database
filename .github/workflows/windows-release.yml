@@ -1,90 +1,26 @@
-name: Windows release
-
+name: Windows updater dry run
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
-    inputs:
-      release_tag:
-        description: 'Existing version tag to publish. Leave blank for a build-only test.'
-        type: string
-
 permissions:
   contents: read
-
 jobs:
-  build:
-    if: github.event.deleted != true
+  updater:
     runs-on: windows-latest
-    permissions:
-      contents: write
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: ${{ inputs.release_tag || github.ref }}
-          fetch-depth: 0
-
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
-
-      - name: Check version
-        shell: pwsh
-        env:
-          RELEASE_TAG: ${{ inputs.release_tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
-        run: |
-          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $locked = Get-Content package-lock.json -Raw | ConvertFrom-Json -AsHashtable
-          if ($version -notmatch '^\d+\.\d+\.\d+$' -or $locked.version -ne $version -or
-              $locked.packages[''].version -ne $version) {
-            throw 'Expected the same stable version in package.json and package-lock.json.'
-          }
-          if ($env:RELEASE_TAG -and $env:RELEASE_TAG -cne "v$version") {
-            throw "The release tag must be v$version."
-          }
-          if ($env:RELEASE_TAG) {
-            $tagCommit = git rev-parse --verify "refs/tags/$($env:RELEASE_TAG)^{commit}"
-            if ($LASTEXITCODE -ne 0 -or $tagCommit -ne (git rev-parse HEAD)) {
-              throw 'The requested tag does not point to the checked-out commit.'
-            }
-          }
-
-      - run: npm ci
-      - run: node scripts/data/check-fitting-dogma.js
-      - run: npm run build:win
-
-      - name: Verify installer and updater files
-        shell: pwsh
-        run: |
-          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $installer = Get-Item -LiteralPath "dist/EVE Database Setup $version.exe"
-          $blockMap = Get-Item -LiteralPath "$($installer.FullName).blockmap"
-          $manifest = Get-Content -LiteralPath dist/latest.yml -Raw
-          $assetName = $installer.Name.Replace(' ', '-')
-          $hash = Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA512
-          $digest = [Convert]::ToBase64String([Convert]::FromHexString($hash.Hash))
-          if ($installer.Length -ge 2GB -or $blockMap.Length -eq 0 -or
-              $manifest -notmatch "(?m)^version: $([regex]::Escape($version))\r?$" -or
-              $manifest -notmatch "(?m)^path: $([regex]::Escape($assetName))\r?$" -or
-              $manifest -notmatch "(?m)^sha512: $([regex]::Escape($digest))\r?$") {
-            throw 'The installer, block map, and update manifest did not pass verification.'
-          }
-          Rename-Item -LiteralPath $installer.FullName -NewName $assetName
-          Rename-Item -LiteralPath $blockMap.FullName -NewName "$assetName.blockmap"
-
-      - name: Publish GitHub release
-        if: github.ref_type == 'tag' || inputs.release_tag != ''
+      - name: Test Settings updater on the disposable runner
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
-          $version = $env:RELEASE_TAG.Substring(1)
-          $asset = "dist/EVE-Database-Setup-$version.exe"
-          $notes = (git tag --list $env:RELEASE_TAG --format='%(contents)' | Out-String).Trim()
-          gh release create $env:RELEASE_TAG $asset "$asset.blockmap" dist/latest.yml `
-            --repo $env:GITHUB_REPOSITORY --verify-tag --latest `
-            --title "EVE Database $version" --notes $notes
-          if ($LASTEXITCODE -ne 0) { throw 'GitHub release publication failed.' }
+          $asset = 'EVE-Database-Setup-1.0.3.exe'
+          gh release download v1.0.3 --repo $env:GITHUB_REPOSITORY --pattern $asset --dir $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to obtain the existing baseline installer.' }
+          node scripts/updater-probe.cjs (Join-Path $env:RUNNER_TEMP $asset)
+          if ($LASTEXITCODE -ne 0) { throw 'Updater smoke test failed.' }
