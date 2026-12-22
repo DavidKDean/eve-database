@@ -17,7 +17,7 @@ async function run() {
   try { assert.equal((await once(installer, 'exit'))[0], 0); }
   finally { clearTimeout(installationTimeout); }
   console.log('Baseline installer exited successfully.');
-  const installProfile = path.join(process.env.APPDATA, 'EVE Database');
+  const installProfile = path.join(process.env.APPDATA, 'eve-database-electron');
   const pilot = { id: 90000771, name: 'Release smoke pilot' };
   const fit = { id: 'update-probe', name: 'Smoke fit', hull: 'Raven', slots: Array(7).fill('') };
   const planKey = 'eve-training-plan-v1:eve-' + pilot.id;
@@ -87,5 +87,6 @@ async function run() {
 }
 
 run().catch(error => { console.error(error); process.exit(1); });
+
 
 
