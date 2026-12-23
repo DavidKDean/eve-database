@@ -44,7 +44,11 @@ Astrahus uses prepared geometry produced by the same worker as the raw mesh deco
 
 ### Versioned preview packs
 
-For the installed desktop app, run `node scripts/artwork/pack-preview-assets.js <version> --desktop` to build resource archives in `dist/desktop-model-packs/<version>`. Use **Settings → Open 3D model packs folder** and extract every archive directly into that folder. The archives share a directory layout and may be extracted in any order. Existing packs can stay installed when the app updates. With no pack installed for an asset, the viewer checks the local EVE client and preview cache, then fetches the resource from CCP when connected. The app installer includes its viewer, prepared geometry and catalogues.
+**Settings → Model packs location → Move model packs** moves extracted model resources into an **EVE Database Model Packs** folder inside the destination you choose. App updates reuse that location. Uninstall removes the managed resource files from that folder and leaves unrelated files in place.
+
+**Install model packs** downloads and verifies the published archives one at a time, extracts them into the displayed location, and removes the temporary archives. A full download is about 5.3 GB. Allow about 7 GB of free space for the extracted files and the archive being processed.
+
+For the installed desktop app, run `node scripts/artwork/pack-preview-assets.js <version> --desktop` to build resource archives in `dist/desktop-model-packs/<version>`. Use **Settings → Open model packs folder** and extract every archive directly into that folder. The archives share a directory layout and may be extracted in any order. Existing packs can stay installed when the app updates. With no pack installed for an asset, the viewer checks the local EVE client and preview cache, then fetches the resource from CCP when connected. The app installer includes its viewer, prepared geometry and catalogues.
 
 Run `node scripts/artwork/pack-preview-assets.js <version> --plan` to list the archive parts, or omit `--plan` to write the archives and SHA-256 manifest to `dist/preview-packs/<version>`. Use a new version for each build. The packs contain the shared ship, Structure, and Celestial preview bundle. Run `node scripts/artwork/pack-preview-assets.js <version> --client C:/CCP/EVE/ResFiles` to include all remaining indexed resources from the installed client. The manifest records how many indexed resources remain outside the packs. For each archive, extract into its `extractInto` location relative to the application root.
 

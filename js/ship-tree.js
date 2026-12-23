@@ -376,10 +376,6 @@ function spaceTreeGap(points, moving, viewport, capsuleSpace, originalGap, allow
   for (const index of moving) points[index][0] -= reduction;
 }
 
-const shipTreePirateFactions = new Set([
-  'Angel Cartel', 'Blood Raiders', 'Deathless Circle', 'Guristas', "Mordu's Legion",
-  "Sansha's Nation", 'Serpentis', 'Servant Sisters of EVE'
-]);
 
 function tightenPirateTree(points, nodes, viewport, capsuleSpace, startIndex) {
   const gaps = [];
@@ -721,29 +717,6 @@ function renderShipTreeFaction(panel, factionShips, tree, catalog) {
 }
 
 const treeTypeId = ship => ship.typeId ?? eveShipTypeIds.get(ship.name.toLowerCase());
-function factionEmblemButton(faction, selected = false) {
-  const name = escapeHtml(faction);
-  const emblem = catalogFactionEmblem(faction) || `<span aria-hidden="true">${faction === 'All factions' ? 'All' : name[0]}</span>`;
-  return `<button type="button" class="ship-tree-faction-button" data-tree-faction="${name}"
-    data-faction-tooltip="${name}" aria-label="${name}" aria-pressed="${selected}">${emblem}</button>`;
-}
-
-function groupShipFactionFilters(factions) {
-  const isPirateFaction = faction => pirateFactions.includes(faction) || shipTreePirateFactions.has(faction);
-  const nonEmpireFactions = [...factions.keys()].filter(faction => !empireFactions.includes(faction)).sort();
-  return [
-    ['Main factions', empireFactions.filter(faction => factions.has(faction))],
-    ['Pirate factions', nonEmpireFactions.filter(isPirateFaction)],
-    ['Other factions', nonEmpireFactions.filter(faction => !isPirateFaction(faction))]
-  ].filter(([, names]) => names.length);
-}
-
-function renderShipFactionFilterGroups(groups, selected) {
-  return groups.map(([label, names]) => `<div class="ship-tree-faction-group" role="group" aria-label="${label}">
-    ${names.map(faction => factionEmblemButton(faction, faction === selected)).join('')}
-  </div>`).join('');
-}
-
 function shipTreeFitZoom(viewport, width, height, maxZoom = 1) {
   return Math.min(maxZoom, viewport.clientWidth / width, viewport.clientHeight / height);
 }

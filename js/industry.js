@@ -784,6 +784,23 @@ function filterIndustryRequiredFor(event) {
   if (search) void updateIndustryRecipeSearch(search);
 }
 
+async function restoreIndustryRecipePosition(panel, position) {
+  if (!position) return;
+  const section = panel.querySelector(`[data-required-for-material="${CSS.escape(position.id)}"]`);
+  if (!section) return;
+  const search = section.querySelector('[data-required-for-search]');
+  const list = section.querySelector('.module-related-list');
+  const more = section.querySelector('[data-required-for-more]');
+  search.value = position.search;
+  await updateIndustryRecipeSearch(search);
+  while (section.isConnected && search.value === position.search && !more.hidden && list.childElementCount < position.rows) {
+    const count = list.childElementCount;
+    await showMoreIndustryRequiredFor({ target: more });
+    if (list.childElementCount === count) break;
+  }
+  if (section.isConnected && search.value === position.search) section.scrollTop = position.scroll;
+}
+
 async function updateIndustryRecipeSearch(search) {
   const section = search.closest('[data-required-for-material]');
   const state = getIndustryRecipeList(section);

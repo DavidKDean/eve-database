@@ -1,14 +1,15 @@
-if (!window.eveCharacters && location.origin === 'http://127.0.0.1:47654') {
-  async function characterRequest(action, value = null) {
-    const response = await fetch(`/api/${action}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(value)
-    });
-    if (!response.ok) throw new Error('Character service unavailable');
-    return response.json();
-  }
+async function requestLocalBrowserApi(action, value = null, unavailableMessage) {
+  const response = await fetch(`/api/${action}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(value)
+  });
+  if (!response.ok) throw new Error(unavailableMessage ?? `HTTP ${response.status}`);
+  return response.json();
+}
 
+if (!window.eveCharacters && location.origin === 'http://127.0.0.1:47654') {
+  const characterRequest = (action, value) => requestLocalBrowserApi(action, value, 'Character service unavailable');
   window.eveLocalFits = request => characterRequest('local-fits', request);
   window.eveCharacters = {
     load: () => characterRequest('load'),
@@ -106,7 +107,7 @@ function applyCharacterProfile(id) {
     // The selected profile remains active for this session.
   }
   if (refreshViews) refreshProfileSkillViews();
-  void syncFittingPilotFits(linked);
+  if (typeof syncFittingPilotFits === 'function') void syncFittingPilotFits(linked);
 }
 
 function startCharacterProfiles() {

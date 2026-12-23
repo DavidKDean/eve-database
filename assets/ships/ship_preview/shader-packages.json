@@ -88,5 +88,15 @@
       "16": "shaders/skinned_quadv5.sm_depth-958b8d06f834ec157f9f28a91c570bdf-none.bin.gz",
       "32": "shaders/skinned_quadv5.sm_depth-958b8d06f834ec157f9f28a91c570bdf-none.bin.gz"
     }
+  },
+  "graphics/effect.dx11/managed/space/specialfx/particles/motionvector.sm_hi": {
+    "forward": {
+      "16": "shaders/motionvector.sm_hi-035f8a75c88d27c80e23b6d02ffe93db-forward.bin.gz",
+      "32": "shaders/motionvector.sm_hi-035f8a75c88d27c80e23b6d02ffe93db-forward.bin.gz"
+    },
+    "none": {
+      "16": "shaders/motionvector.sm_hi-035f8a75c88d27c80e23b6d02ffe93db-none.bin.gz",
+      "32": "shaders/motionvector.sm_hi-035f8a75c88d27c80e23b6d02ffe93db-none.bin.gz"
+    }
   }
 }

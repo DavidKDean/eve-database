@@ -10,8 +10,9 @@ const { promisify } = require('node:util');
 const decompress = promisify(gunzip);
 const previewPath = '/assets/ships/ship_preview/';
 const preparedGeometryByteLimit = 16 * 1024 * 1024;
+const previewEngineFile = 'vendor/ccpwgl2_int.min.js';
 const engineFiles = [
-  'vendor/ccpwgl2_int.min.js?rev=particle-distortion-pass',
+  'vendor/ccpwgl2_int.min.js?rev=lossless-dds',
   'vendor/ccpwgl2_gr2.worker.js',
   'vendor/ccpwgl2_resman.worker.js'
 ];
@@ -95,14 +96,16 @@ function createShipPreviewHost(directory, cacheDirectory, fetchResource, modelPa
   ]).then(([resources, packages]) => {
     const permitted = new Set();
     for (const [shader, depths] of Object.entries(packages)) {
-      if (!/^[a-z0-9_]+(?:\.sm_depth)?$/.test(shader)) continue;
+      const particle = shader === 'graphics/effect.dx11/managed/space/specialfx/particles/motionvector.sm_hi';
+      if (!particle && !/^[a-z0-9_]+(?:\.sm_depth)?$/.test(shader)) continue;
       const shaderFile = shader.endsWith('.sm_depth') ? shader : `${shader}.sm_hi`;
-      const digest = resources[`graphics/effect.dx11/managed/space/spaceobject/v5/quad/${shaderFile}`]?.split('_').at(-1);
+      const resource = particle ? shader : `graphics/effect.dx11/managed/space/spaceobject/v5/quad/${shaderFile}`;
+      const digest = resources[resource]?.split('_').at(-1);
       if (!/^[a-f0-9]{32}$/.test(digest)) continue;
       for (const [depth, budgets] of Object.entries(depths)) {
         if (depth !== 'forward' && depth !== 'none') continue;
         for (const [budget, file] of Object.entries(budgets)) {
-          const prefix = `shaders/${shader}-${digest}-${depth}`;
+          const prefix = `shaders/${path.basename(shader)}-${digest}-${depth}`;
           if (['16', '32'].includes(budget) &&
               [`${prefix}.bin.gz`, `${prefix}-${budget}.bin.gz`].includes(file)) permitted.add(file);
         }
@@ -116,12 +119,38 @@ function createShipPreviewHost(directory, cacheDirectory, fetchResource, modelPa
 
   function loadPreparedAsset(file) {
     if (!preparedAssets.has(file)) {
-      preparedAssets.set(file, readFile(path.join(previewDirectory, file)).catch(error => {
+      const source = readFile(path.join(previewDirectory, file)).catch(async error => {
+        if (file === previewEngineFile && error.code === 'ENOENT') {
+          const compressed = await loadCompressedEngine();
+          if (compressed) return decompress(compressed);
+        }
+        throw error;
+      });
+      preparedAssets.set(file, source.catch(error => {
         preparedAssets.delete(file);
         throw error;
       }));
     }
     return preparedAssets.get(file);
+  }
+
+  let compressedEngine;
+  function loadCompressedEngine() {
+    compressedEngine ??= (async () => {
+      const source = path.join(previewDirectory, previewEngineFile);
+      const sourceInfo = await stat(source).catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+        return null;
+      });
+      for (const file of [source + '.gz', path.join(directory, '.build/startup', previewPath, previewEngineFile + '.gz')]) {
+        const candidate = await stat(file).catch(() => null);
+        if (candidate?.isFile() && (!sourceInfo || candidate.mtimeMs >= sourceInfo.mtimeMs)) {
+          return readFile(file).catch(() => null);
+        }
+      }
+      return null;
+    })().catch(() => null);
+    return compressedEngine;
   }
 
   function loadPreparedGeometry(file) {
@@ -151,7 +180,12 @@ function createShipPreviewHost(directory, cacheDirectory, fetchResource, modelPa
 
   // Start preparing assets when the host starts. Home renders independently.
   void preparedFiles.then(files => Promise.allSettled([...files].map(loadPreparedAsset)));
-  void Promise.allSettled(engineFiles.map(file => loadPreparedAsset(file.split('?')[0])));
+  void Promise.allSettled(engineFiles.map(entry => {
+    const file = entry.split('?')[0];
+    return file === previewEngineFile
+      ? loadCompressedEngine().then(bytes => bytes ?? loadPreparedAsset(file))
+      : loadPreparedAsset(file);
+  }));
   void preloadSky().catch(error => console.warn('Could not preload the ship preview sky', error.message));
 
   async function loadClientResource(key) {
@@ -163,7 +197,8 @@ function createShipPreviewHost(directory, cacheDirectory, fetchResource, modelPa
       const digest = key.split('_').at(-1);
       const valid = bytes => bytes && createHash('md5').update(bytes).digest('hex') === digest;
       const localFiles = [bundledFile, installedFile, cachedFile];
-      if (modelPackDirectory) localFiles.unshift(path.join(modelPackDirectory, key));
+      const packDirectory = typeof modelPackDirectory === 'function' ? await modelPackDirectory() : modelPackDirectory;
+      if (packDirectory) localFiles.unshift(path.join(packDirectory, key));
       for (const file of localFiles) {
         const bytes = await readFile(file).catch(() => null);
         if (valid(bytes)) return bytes;
@@ -209,7 +244,10 @@ function createShipPreviewHost(directory, cacheDirectory, fetchResource, modelPa
     }
   }
 
-  return async function servePreview(pathname, method, shipId) {
+  return async function servePreview(pathname, method, shipId, {
+    'if-none-match': ifNoneMatch,
+    'accept-encoding': acceptEncoding
+  } = {}) {
     if (method !== 'GET') return new Response(null, { status: 405 });
     const file = pathname.slice(previewPath.length);
     const type = previewFiles.get(file);
@@ -241,7 +279,14 @@ function createShipPreviewHost(directory, cacheDirectory, fetchResource, modelPa
           const [{ bytes }] = await Promise.all([loadShipConfiguration(true), loadManifest(true)]);
           return previewBytes(bytes, { ...headers, 'Content-Type': type });
         }
-        const bytes = isVendor ? await loadPreparedAsset(file) : await previewSources.get(file)(true);
+        let compressed;
+        if (file === previewEngineFile) {
+          headers.Vary = 'Accept-Encoding';
+          const acceptsGzip = acceptEncoding?.split(',').some(value => value.trim() === 'gzip');
+          if (acceptsGzip) compressed = await loadCompressedEngine();
+          if (compressed) headers['Content-Encoding'] = 'gzip';
+        }
+        const bytes = compressed ?? (isVendor ? await loadPreparedAsset(file) : await previewSources.get(file)(true));
         if (isVendor) headers['Cache-Control'] = 'private, max-age=300';
         return previewBytes(bytes, { ...headers, 'Content-Type': type });
       }
@@ -271,10 +316,15 @@ function createShipPreviewHost(directory, cacheDirectory, fetchResource, modelPa
         const resources = await loadManifest();
         const name = file.slice(4).toLowerCase();
         if (Object.hasOwn(resources, name)) {
+          const key = resources[name];
+          const tag = `"${key.split('_').at(-1)}"`;
+          const assetHeaders = { ...headers, ETag: tag, 'Cache-Control': 'private, max-age=300' };
+          if (ifNoneMatch?.split(',').some(value => value.trim().replace(/^W\//, '') === tag)) {
+            return new Response(null, { status: 304, headers: assetHeaders });
+          }
           const load = skyResources.has(name) ? loadSkyAsset : loadClientResource;
-          const bytes = await load(resources[name]);
-          headers['Cache-Control'] = 'private, max-age=300';
-          return previewBytes(bytes, { ...headers, 'Content-Type': 'application/octet-stream' });
+          const bytes = await load(key);
+          return previewBytes(bytes, { ...assetHeaders, 'Content-Type': 'application/octet-stream' });
         }
       }
       return new Response(null, { status: 404, headers });
@@ -303,7 +353,8 @@ function startDesktopShipPreview(servePreview) {
         response.writeHead(404).end();
         return;
       }
-      await sendPreviewResponse(response, await servePreview(pathname.slice(prefix.length), request.method, searchParams.get('ship')));
+      await sendPreviewResponse(response, await servePreview(pathname.slice(prefix.length), request.method,
+        searchParams.get('ship'), request.headers));
     } catch {
       if (response.headersSent) response.destroy();
       else response.writeHead(400).end();

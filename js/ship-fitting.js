@@ -4,39 +4,16 @@ const sharedFitsMigrationKey = 'eve-saved-fits-shared-v1';
 let sharedSavedFits;
 let refreshSharedFitLibrary;
 window.addEventListener('focus', () => { void refreshSharedFitLibrary?.(); });
-const fittingGroups = ['Low Slots', 'Medium Slots', 'High Slots', 'Rigs', 'Subsystems', 'Drone Bay', 'Cargo'];
-const fittingRackIcons = ['lowslot', 'mediumslot', 'highslot', 'rigslot', '', 'drones'];
-const fittingRackFlagStarts = [11, 19, 27, 92, 125];
-function fittingSlotAngle(rack, order, size, unavailable = false) {
-  const center = [90, 0, -90, 180, -90][rack];
-  return center + (order - (size - 1) / 2) * (unavailable ? 12 : 10.5);
-}
-
-function fittingModuleIconPath(typeId) {
-  const file = fittingModuleIconFiles[fittingModuleIconIndexes[typeId]];
-  if (file) return `assets/icons/${file}`;
-  const bundled = fittingModuleCatalogueIcons[typeId];
-  return bundled ? `assets/icons/modules/info/${bundled}` : undefined;
-}
-
-function fittingModuleIcon(typeId, { catalogue = false, lazy = false } = {}) {
-  const bundled = catalogue ? bundledTypeIcon(typeId) : undefined;
-  const src = bundled ?? fittingModuleIconPath(typeId) ??
-    (catalogue && Number.isSafeInteger(typeId) ? `https://images.evetech.net/types/${typeId}/icon?size=64` : '');
-  return src ? `<img class="fit-module-icon" src="${escapeHtml(src)}" alt=""${lazy ? ' loading="lazy"' : ''}>` : '';
-}
-const fittingHulls = new Map(evePlanningData.hulls.map(
-  ([name, low, medium, high, rigs, subsystems, turrets, launchers, rigSize, calibration, id, fighterBay = false]) =>
-    [name.toLowerCase(), { id, name, slots: [low, medium, high, rigs, subsystems], turrets, launchers, rigSize, calibration, fighterBay }]
-));
-const fittingHullsById = new Map([...fittingHulls.values()].map(hull => [hull.id, hull]));
 let indexedFittingModules;
 function fittingModuleIndex() {
   if (!indexedFittingModules) {
     indexedFittingModules = new Map();
+    const shardHints = typeof fittingModuleShardHints === 'string' ? fittingModuleShardHints : '';
     for (const [index, [name, rack, hardpoint, detail, cost, launcher, group, hullId]] of evePlanningData.modules.entries()) {
       const typeId = evePlanningData.moduleTypeIds[index];
-      indexedFittingModules.set(name.toLowerCase(), { typeId, name, rack, hardpoint, detail, cost, launcher, group, hullId });
+      indexedFittingModules.set(name.toLowerCase(), {
+        typeId, name, rack, hardpoint, detail, cost, launcher, group, hullId, shardPlan: shardHints.charCodeAt(index) - 49
+      });
     }
   }
   return indexedFittingModules;
@@ -54,14 +31,19 @@ const fittingEngineError = 'Could not load fitting calculations.';
 const loadFittingImplantEffects = createCatalogueLoader(
   'data/fitting-implant-effects.js', () => {}, 'Could not load fitting implant effects.'
 );
-const loadSharedFittingDogma = createCatalogueLoader('data/fitting-dogma.js', () => {}, fittingEngineError);
-const loadFittingCalculations = createCatalogueLoader('js/fitting-calculations.js', () => {
+const fittingStatisticsSource = featureBundleSource('fitting-statistics');
+const loadFittingStatisticsBundle = fittingStatisticsSource ? createCatalogueLoader(fittingStatisticsSource, () => {
+  if (typeof fittingDogma === 'undefined' || typeof fittingHasFighterBay !== 'function') {
+    throw new Error(fittingEngineError);
+  }
+}, fittingEngineError, { removeScript: true }) : undefined;
+const loadSharedFittingDogma = loadFittingStatisticsBundle ?? createCatalogueLoader('data/fitting-dogma.js', () => {}, fittingEngineError);
+const loadFittingCalculations = loadFittingStatisticsBundle ?? createCatalogueLoader('js/fitting-calculations.js', () => {
   if (typeof fittingHasFighterBay !== 'function') throw new Error(fittingEngineError);
 }, fittingEngineError);
 function loadFittingDogmaForFit(usage, sourceUsage, augmentationIds, inventory) {
   const loadTypes = () => loadFitDogmaTypes(augmentationIds, usage, sourceUsage);
-  const needsNamedTypes = inventory && [usage, sourceUsage].some(fit =>
-    fit?.hull && fit.rows.slice(0, 6).some(rows => rows.length));
+  const needsNamedTypes = inventory && hasNamedFittingDogmaTypes(usage, sourceUsage);
   if (fighterBayHullIds) return needsNamedTypes ? inventory.then(loadTypes) : loadTypes();
   const shared = loadSharedFittingDogma();
   return Promise.all([
@@ -69,12 +51,80 @@ function loadFittingDogmaForFit(usage, sourceUsage, augmentationIds, inventory) 
     loadFittingCalculations()
   ]).then(() => {
     fighterBayHullIds = new Set(fittingDogma.fighterHulls);
+    fittingNamedShardIndex = undefined;
   });
 }
 function hasFittingFighterBay(hullId) {
   return fighterBayHullIds?.has(hullId) ?? fittingHullsById.get(hullId)?.fighterBay ?? false;
 }
 const fittingDogmaShardLoaders = new Map();
+const pendingFittingShardPreloads = new Map();
+function fittingDogmaShardSource(kind, id) {
+  return `data/fitting-dogma-${kind}-${id}.js`;
+}
+
+function preloadFittingDogmaShard(kind, id) {
+  const source = fittingDogmaShardSource(kind, id);
+  if (fittingDogmaShardLoaders.has(source) || pendingFittingShardPreloads.has(source)) return;
+  const preload = document.createElement('link');
+  preload.rel = 'preload';
+  preload.as = 'script';
+  preload.href = source;
+  pendingFittingShardPreloads.set(source, preload);
+  document.head.append(preload);
+}
+
+function preloadFittingHullShard(hull) {
+  if (!hull || typeof fittingHullShardHints === 'undefined') return;
+  const shard = fittingHullShardHints[hull.id];
+  if (shard) preloadFittingDogmaShard('types', shard);
+}
+
+function hasNamedFittingDogmaTypes(...usages) {
+  return usages.some(usage => usage?.hull && usage.rows.slice(0, 6).some(rows => rows.length));
+}
+
+function visitFittingDogmaTypes(usages, augmentationIds, byId, byName) {
+  augmentationIds.forEach(byId);
+  for (const usage of usages) {
+    if (!usage?.hull) continue;
+    byId(usage.hull.id);
+    for (const rows of usage.rows.slice(0, 6)) {
+      for (const item of rows) {
+        byName((item.module?.name ?? item.name).toLowerCase(), item.module);
+        if (item.module) byName(fittingChargeName(item));
+      }
+    }
+  }
+}
+
+let fittingNamedShardIndex;
+function preloadNamedFittingDogma(usages, augmentationIds) {
+  if (typeof fittingNamedShardHints === 'undefined' || !hasNamedFittingDogmaTypes(...usages)) return;
+  const preloadPlan = index => {
+    const plan = fittingDogmaPreloadPlans[index];
+    if (!plan) return;
+    const [shard, ...packs] = plan;
+    if (shard) preloadFittingDogmaShard('types', shard);
+    for (const pack of packs) preloadFittingDogmaShard('effects', pack);
+  };
+
+  const ids = new Set();
+  const names = new Set();
+  visitFittingDogmaTypes(usages, augmentationIds, id => ids.add(id), (name, module) => {
+    if (module) preloadPlan(module.shardPlan);
+    else if (name) names.add(name);
+  });
+
+  fittingNamedShardIndex ??= decodeCataloguePayload(fittingNamedShardHints).catch(() => undefined);
+  void fittingNamedShardIndex.then(index => {
+    if (!index) return;
+    const [byId, byName] = index;
+    for (const id of ids) preloadPlan(byId[id]);
+    for (const name of names) preloadPlan(byName[name]);
+  });
+}
+
 const loadedFittingEffectPacks = new Set();
 function loadFitDogmaTypes(augmentationIds, ...usages) {
   const neededShards = new Set();
@@ -87,27 +137,23 @@ function loadFitDogmaTypes(augmentationIds, ...usages) {
       if (!loadedFittingEffectPacks.has(pack)) neededPacks.add(pack);
     }
   };
-  augmentationIds.forEach(include);
-  for (const usage of usages) {
-    if (!usage?.hull) continue;
-    include(usage.hull.id);
-    for (const rows of usage.rows.slice(0, 6)) {
-      for (const item of rows) {
-        include(fittingDogmaTypeId((item.module?.name ?? item.name).toLowerCase()));
-        if (item.module) include(fittingDogmaTypeId(fittingChargeName(item)));
-      }
-    }
-  }
+  visitFittingDogmaTypes(usages, augmentationIds, include, name => include(fittingDogmaTypeId(name)));
   if (!neededShards.size && !neededPacks.size) return;
   const load = (kind, id, onLoad) => {
-    const source = `data/fitting-dogma-${kind}-${id}.js`;
+    const source = fittingDogmaShardSource(kind, id);
     if (!fittingDogmaShardLoaders.has(source)) {
       fittingDogmaShardLoaders.set(source, createCatalogueLoader(
         source, onLoad, 'Could not load ship or module statistics.',
         { removeScript: true }
       ));
     }
-    return fittingDogmaShardLoaders.get(source)();
+    const loading = fittingDogmaShardLoaders.get(source)();
+    const preload = pendingFittingShardPreloads.get(source);
+    if (preload) {
+      pendingFittingShardPreloads.delete(source);
+      void loading.then(() => preload.remove(), () => preload.remove());
+    }
+    return loading;
   };
   return Promise.all([
     ...[...neededShards].map(shard => load('types', shard, () => {})),
@@ -121,7 +167,7 @@ function indexFittingItems(items) {
     fittingItemNamesById.set(id, name);
   }
 }
-const loadFittingInventory = createCatalogueLoader('data/fitting-items.js', async () => {
+async function indexFittingInventory() {
   const [catalog, capacities] = await decodeCataloguePayload(window.eveFittingInventoryPayload);
   const byName = new Map();
   const byId = new Map();
@@ -134,7 +180,17 @@ const loadFittingInventory = createCatalogueLoader('data/fitting-items.js', asyn
   fittingInventoryByName = fittingItemsByName = byName;
   fittingItemNamesById = byId;
   delete window.eveFittingInventoryPayload;
-}, 'Could not load fitting inventory.', { removeScript: true });
+}
+let pendingFittingInventory;
+const loadFittingInventory = loadFittingStatisticsBundle
+  ? () => {
+    pendingFittingInventory ??= loadFittingStatisticsBundle().then(indexFittingInventory).finally(() => {
+      pendingFittingInventory = undefined;
+    });
+    return pendingFittingInventory;
+  }
+  : createCatalogueLoader('data/fitting-items.js', indexFittingInventory,
+    'Could not load fitting inventory.', { removeScript: true });
 const fittingCargoLoadError = 'Could not load Cargo inventory. Search again to retry.';
 const loadFittingCargo = createCatalogueLoader('data/fitting-cargo-items.js', async () => {
   const items = await decodeCataloguePayload(window.eveFittingCargoPayload);
@@ -165,12 +221,15 @@ function fittingModuleStatistics(name) {
 }
 
 function loadFittingStatistics(usage, sourceUsage, { implants = [], sourceImplants = [], boosterId = 0 } = {}) {
+  if (!fighterBayHullIds) preloadFittingHullShard(usage.hull);
   const pending = [];
   const inventory = !fittingItemsByName && loadFittingInventory();
   if (inventory) pending.push(inventory);
   const hullAttributes = loadShipAttributeData(usage?.hull?.id);
   if (hullAttributes) pending.push(hullAttributes);
-  const dogma = loadFittingDogmaForFit(usage, sourceUsage, [...implants, ...sourceImplants, boosterId], inventory);
+  const augmentationIds = [...implants, ...sourceImplants, boosterId];
+  const dogma = loadFittingDogmaForFit(usage, sourceUsage, augmentationIds, inventory);
+  if (!fighterBayHullIds) preloadNamedFittingDogma([usage, sourceUsage], augmentationIds);
   if (dogma) pending.push(dogma);
   if (implants.length && typeof fittingImplantEffects === 'undefined') pending.push(loadFittingImplantEffects());
   const needsModuleStats = !fittingStatModules && [usage, sourceUsage].some(fit =>
@@ -258,11 +317,6 @@ function newFitting(hull = '') {
   return { id: '', hull, name: '', slots: fittingGroups.map(() => '') };
 }
 
-let fitPriceFormat;
-function formatFitPrice(price) {
-  fitPriceFormat ??= new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return fitPriceFormat.format(price);
-}
 const fittingStatIcons = {
   'estimated stability': 'capacitor_group.png',
   'net capacitor': 'capacitor_capacity.png',
@@ -640,7 +694,7 @@ function makeEveFittingPayload(id, fit, usage) {
   return { id, name, hullId: usage.hull.id, items };
 }
 
-function openFittingForShip(ship) {
+function selectFittingHull(ship) {
   const hull = fittingHulls.get(ship.name.toLowerCase());
   if (hull && fittingDraft?.hull !== hull.name) {
     if (!canReplaceFit(sharedSavedFits ?? loadSavedFits())) return;
@@ -651,31 +705,14 @@ function openFittingForShip(ship) {
   showDatabase('ship-fitting');
 }
 
-function killmailFittingRacks(victim, itemsByType) {
-  const hull = fittingHullsById.get(victim.ship_type_id);
-  return [2, 1, 0, 3, 4].map(rack => {
-    const start = fittingRackFlagStarts[rack];
-    const slots = Array.from({ length: hull?.slots[rack] ?? 0 }, () => []);
-    for (const item of victim.items ?? []) {
-      const position = item.flag - start;
-      if (!Number.isInteger(position) || position < 0 || position >= 8) continue;
-      (slots[position] ??= []).push(item);
-    }
-    for (const slot of slots) {
-      slot?.sort((a, b) => Number(itemsByType.get(a.item_type_id)?.[2] === 8)
-        - Number(itemsByType.get(b.item_type_id)?.[2] === 8));
-    }
-    return { rack, name: fittingGroups[rack], slots };
-  }).filter(rack => rack.slots.length);
-}
-
 function renderShipFitting() {
+  void syncFittingPilotFits(activeLinkedProfile());
   fittingDraft ??= newFitting();
   const openingUsage = fitSlotUsage(fittingDraft);
   const openingStatistics = openingUsage.hull && loadFittingStatistics(openingUsage, null, {
     implants: activeLinkedProfile()?.implants
   });
-  closeShipModel();
+  const finishPreviousPreview = retireFittingShipModel();
   const hullFactions = new Map(ships.map(ship => [ship.name.toLowerCase(), ship.faction]));
   const availableFactions = new Set([...fittingHulls.keys()].map(name => hullFactions.get(name)).filter(Boolean));
   const factionGroups = groupShipFactionFilters(availableFactions);
@@ -1332,7 +1369,12 @@ function renderShipFitting() {
   }
   const library = byId('fit-library-dialog');
   const libraryList = library.querySelector('.fit-library-list');
-  byId('open-fit-library').addEventListener('click', () => library.showModal());
+  byId('open-fit-library').addEventListener('click', () => {
+    library.showModal();
+    const firstOpen = !renderedLibrary;
+    renderFittingPilotFits();
+    if (firstOpen) libraryList.scrollTop = previousScroll;
+  });
   byId('close-fit-library').addEventListener('click', () => library.close());
   const librarySearch = byId('fit-library-search');
   const fitTree = byId('fit-library-tree');
@@ -1342,6 +1384,22 @@ function renderShipFitting() {
   const libraryExport = byId('fit-library-export');
   let selectedFitId;
   let selectedFitting;
+  let libraryIndexSource;
+  let libraryIndex = [];
+  let visibleLibraryFits = [];
+  let renderedLibrary;
+  const fittingPageSize = 60;
+  let fittingPages = [];
+
+  function renderFittingLibraryRows(entries, source) {
+    return entries.map(({ fit }) => {
+      const id = escapeHtml(String(fit.id));
+      return `<li class="fit-library-row">
+        <button class="fit-library-entry" type="button" data-select-fit="${id}" aria-pressed="${String(fit.id) === selectedFitId}">${escapeHtml(fit.name)}</button>
+        <button class="text-button fit-library-delete" type="button" data-delete-fit="${id}" data-delete-source="${source}" aria-label="Delete ${escapeHtml(fit.name)}">Delete</button>
+      </li>`;
+    }).join('');
+  }
 
   function showLibraryPreview(fits, pilot, online) {
     selectedFitting = undefined;
@@ -1386,7 +1444,7 @@ function renderShipFitting() {
   let previewHull;
 
   renderFittingPilotFits = () => {
-    if (!library.isConnected) return;
+    if (!library.isConnected || !library.open) return;
     if (libraryList.dataset.searching !== 'true') {
       for (const group of libraryList.querySelectorAll('[data-fit-group]')) {
         fittingLibraryExpanded.set(group.dataset.fitGroup, group.open);
@@ -1394,10 +1452,6 @@ function renderShipFitting() {
     }
     const terms = fittingLibraryQuery.toLowerCase().trim().split(/\s+/).filter(Boolean);
     libraryList.dataset.searching = String(Boolean(terms.length));
-    const matches = (...values) => {
-      const text = values.join(' ').toLowerCase();
-      return terms.every(term => text.includes(term));
-    };
     const scrollTop = libraryList.scrollTop;
     const pilot = activeLinkedProfile();
     const source = fittingLibrarySource;
@@ -1410,17 +1464,28 @@ function renderShipFitting() {
       : state?.error || (pilot?.canReadFittings && state && !state.fits.length
         ? `${pilot.name} has no saved fittings in EVE.` : '');
     const sourceFits = online ? state?.fits ?? [] : fits;
-    byId('fit-library-count').textContent = `Fittings (${sourceFits.length})`;
-    const groupedFits = sourceFits.map(fit => {
-      const ship = online ? shipsByTypeId.get(fit.hullId) : shipsByName.get(fit.hull.toLowerCase());
-      return { fit, ship, type: ship?.class || 'Other Ships', faction: ship?.faction || 'Other Factions',
-        hull: fit.hull || ship?.name || 'Unknown hull' };
-    }).filter(({ fit, type, faction, hull }) => matches(fit.name, type, faction, hull))
-      .sort((a, b) => a.type.localeCompare(b.type) || a.faction.localeCompare(b.faction) ||
-      a.hull.localeCompare(b.hull) || a.fit.name.localeCompare(b.fit.name));
+    if (renderedLibrary?.source === source && renderedLibrary.fits === sourceFits &&
+        renderedLibrary.query === fittingLibraryQuery) return;
+    renderedLibrary = { source, fits: sourceFits, query: fittingLibraryQuery };
+    if (libraryIndexSource !== sourceFits) {
+      libraryIndexSource = sourceFits;
+      libraryIndex = sourceFits.map(fit => {
+        const ship = online ? shipsByTypeId.get(fit.hullId) : shipsByName.get(fit.hull.toLowerCase());
+        const type = ship?.class || 'Other Ships';
+        const faction = ship?.faction || 'Other Factions';
+        const hull = fit.hull || ship?.name || 'Unknown hull';
+        return { fit, ship, type, faction, hull, search: [fit.name, type, faction, hull].join(' ').toLowerCase() };
+      }).sort((a, b) => a.type.localeCompare(b.type) || a.faction.localeCompare(b.faction) ||
+        a.hull.localeCompare(b.hull) || a.fit.name.localeCompare(b.fit.name));
+    }
+    const groupedFits = terms.length ? libraryIndex.filter(({ search }) => terms.every(term => search.includes(term))) : libraryIndex;
+    visibleLibraryFits = groupedFits;
+    byId('fit-library-count').textContent = terms.length
+      ? `Fittings (${groupedFits.length} of ${sourceFits.length})` : `Fittings (${sourceFits.length})`;
     const groupDetails = (key, label, contents) =>
       `<details class="fit-library-group" data-fit-group="${escapeHtml(`${source}/${key}`)}"${terms.length || fittingLibraryExpanded.get(`${source}/${key}`) !== false ? ' open' : ''}>
         <summary>${label}</summary>${contents}</details>`;
+    fittingPages = [];
     fitTree.innerHTML = [...Map.groupBy(groupedFits, item => item.type)].map(([type, byType]) =>
       groupDetails(`class/${type}`, escapeHtml(type),
         [...Map.groupBy(byType, item => item.faction)].map(([faction, byFaction]) =>
@@ -1428,14 +1493,12 @@ function renderShipFitting() {
             [...Map.groupBy(byFaction, item => item.hull)].map(([hull, hullFits]) => {
               const { ship } = hullFits[0];
               const icon = shipSnapshotImage(ship, 'fit-library-ship-image', ship?.catalogIcon, { lazy: true });
-              const entries = hullFits.map(({ fit }) => {
-                const id = escapeHtml(String(fit.id));
-                return `<li class="fit-library-row">
-                  <button class="fit-library-entry" type="button" data-select-fit="${id}" aria-pressed="${String(fit.id) === selectedFitId}">${escapeHtml(fit.name)}</button>
-                  <button class="text-button fit-library-delete" type="button" data-delete-fit="${id}" data-delete-source="${source}" aria-label="Delete ${escapeHtml(fit.name)}">Delete</button>
-                </li>`;
-              }).join('');
-              return groupDetails(`hull/${hull}`, `${icon}${escapeHtml(hull)} <small>${hullFits.length}</small>`, `<ul>${entries}</ul>`);
+              const selectedIndex = hullFits.findIndex(({ fit }) => String(fit.id) === selectedFitId);
+              const firstPageSize = Math.max(fittingPageSize, selectedIndex + 1);
+              const firstPage = renderFittingLibraryRows(hullFits.slice(0, firstPageSize), source);
+              const more = hullFits.length > firstPageSize
+                ? `<button class="quiet-button" type="button" data-more-fits="${fittingPages.push(hullFits) - 1}">Show more fittings</button>` : '';
+              return groupDetails(`hull/${hull}`, `${icon}${escapeHtml(hull)} <small>${hullFits.length}</small>`, `<ul>${firstPage}</ul>${more}`);
             }).join('')
           )).join('')
       )).join('');
@@ -2159,13 +2222,17 @@ function renderShipFitting() {
       if (!editor.isConnected) return;
       dogmaStatus.textContent = error.message;
       dogmaRetry.hidden = false;
+      finishPreviousPreview?.();
     });
     return false;
   }
   dogmaRetry.addEventListener('click', () => refreshFit());
   const refreshReadout = options => {
     const usage = fitSlotUsage(fittingDraft);
-    if (ensureFittingStatistics(usage)) renderFittingResources(usage, options);
+    if (ensureFittingStatistics(usage)) {
+      renderFittingResources(usage, options);
+      finishPreviousPreview?.();
+    }
   };
   refreshFittingPilotResources = () => refreshReadout();
   visual.querySelector('.fit-readout').addEventListener('click', event => {
@@ -2251,10 +2318,7 @@ function renderShipFitting() {
       if (thumbnail) void applyShipSnapshot(thumbnail, thumbnail.dataset.shipSnapshot);
       if (hasModel) void showDefaultShipModel(art, ship, performance.now(), true, skins.length ? skinPicker : null).then(() => {
         if (previewHull === usage.hull.id && art.isConnected) {
-          const frame = art.querySelector('iframe:not([inert])');
-          const latestSubsystems = art.dataset.tenguSubsystems;
-          if (frame && latestSubsystems && latestSubsystems !== subsystems) updateTenguPreview(frame, latestSubsystems);
-          resetPreview.disabled = !frame;
+          resetPreview.disabled = !art.querySelector('iframe:not([inert])');
         }
       });
     } else if (subsystems && art.dataset.tenguSubsystems !== subsystems) {
@@ -2370,6 +2434,7 @@ function renderShipFitting() {
     validation.innerHTML = usage.issues.length
       ? `<ul>${usage.issues.map(issue => `<li>${escapeHtml(issue)}</li>`).join('')}</ul>`
       : '';
+    finishPreviousPreview?.();
     return usage;
   }
 
@@ -2385,6 +2450,16 @@ function renderShipFitting() {
 
   authorizeLibrary.addEventListener('click', () => { void authorizeEveFittings?.(); });
   libraryList.addEventListener('click', event => {
+    const more = event.target.closest('[data-more-fits]');
+    if (more) {
+      const page = fittingPages[Number(more.dataset.moreFits)];
+      const rows = more.previousElementSibling;
+      const start = rows.childElementCount;
+      rows.insertAdjacentHTML('beforeend', renderFittingLibraryRows(page.slice(start, start + fittingPageSize), fittingLibrarySource));
+      more.hidden = rows.childElementCount >= page.length;
+      rows.children[start]?.querySelector('[data-select-fit]')?.focus();
+      return;
+    }
     const deleteButton = event.target.closest('[data-delete-fit]');
     if (deleteButton) {
       void deleteSavedFit(deleteButton);
@@ -2392,11 +2467,10 @@ function renderShipFitting() {
     }
     const entry = event.target.closest('[data-select-fit]');
     if (!entry) return;
+    fitTree.querySelector('[data-select-fit][aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
     selectedFitId = entry.dataset.selectFit;
-    renderFittingPilotFits();
-    for (const button of fitTree.querySelectorAll('[data-select-fit]')) {
-      if (button.dataset.selectFit === selectedFitId) button.focus({ preventScroll: true });
-    }
+    entry.setAttribute('aria-pressed', 'true');
+    showLibraryPreview(visibleLibraryFits, activeLinkedProfile(), fittingLibrarySource === 'online');
   });
   libraryOpen.addEventListener('click', () => {
     if (!selectedFitting || !canReplaceFit(fits)) return;
@@ -2608,8 +2682,6 @@ function renderShipFitting() {
       saveToEve.disabled = false;
     }
   });
-  renderFittingPilotFits();
-  libraryList.scrollTop = previousScroll;
   refreshFit(openingUsage, openingStatistics);
   refreshSharedFitLibrary = async () => {
     if (!window.eveLocalFits || !library.isConnected) return;

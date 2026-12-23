@@ -7,7 +7,12 @@ const { gzipSync } = require('node:zlib');
 const preview = path.join(__dirname, '../../assets/ships/ship_preview');
 const manifest = JSON.parse(readFileSync(path.join(preview, 'resources.json'), 'utf8'));
 const ships = JSON.parse(readFileSync(path.join(preview, 'ships.json'), 'utf8'));
-const shaderNames = new Set(Object.values(ships).flatMap(ship => ship.shaders));
+const particleShader = 'graphics/effect.dx11/managed/space/specialfx/particles/motionvector.sm_hi';
+const particleOnly = process.argv[3] === '--motionvector-only';
+const shaderNames = new Set(particleOnly ? [particleShader] : [
+  ...Object.values(ships).flatMap(ship => ship.shaders),
+  particleShader
+]);
 
 // Only the translator runs in Node. These globals let the browser bundle load
 // without creating a canvas or executing its rendering engine.
@@ -26,10 +31,11 @@ compiler._compile(javascript.replace(exportAnchor, 'e.precompile=Yfe.buildEffect
 
 const output = path.join(preview, 'shaders');
 mkdirSync(output, { recursive: true });
-const packages = {};
+const packageManifest = path.join(preview, 'shader-packages.json');
+const packages = particleOnly ? JSON.parse(readFileSync(packageManifest, 'utf8')) : {};
 for (const name of shaderNames) {
   const file = name.endsWith('.sm_depth') ? name : `${name}.sm_hi`;
-  const shader = `graphics/effect.dx11/managed/space/spaceobject/v5/quad/${file}`;
+  const shader = name === particleShader ? particleShader : `graphics/effect.dx11/managed/space/spaceobject/v5/quad/${file}`;
   const indexedFile = manifest[shader];
   const digest = indexedFile.split('_').at(-1);
   const source = readFileSync(path.join(process.argv[2] || 'C:/CCP/EVE/ResFiles', indexedFile));
@@ -54,7 +60,7 @@ for (const name of shaderNames) {
     packages[name][depthRange] = {};
     for (const [index, budget] of [16, 32].entries()) {
       const suffix = shared ? '' : `-${budget}`;
-      const filename = `shaders/${name}-${digest}-${depthRange}${suffix}.bin.gz`;
+      const filename = `shaders/${path.basename(name)}-${digest}-${depthRange}${suffix}.bin.gz`;
       packages[name][depthRange][budget] = filename;
       if (shared && index === 1) continue;
       const compressed = gzipSync(variants[index], { level: 9 });
@@ -63,4 +69,4 @@ for (const name of shaderNames) {
     }
   }
 }
-writeFileSync(path.join(preview, 'shader-packages.json'), JSON.stringify(packages, null, 2) + '\n');
+writeFileSync(packageManifest, JSON.stringify(packages, null, 2) + '\n');

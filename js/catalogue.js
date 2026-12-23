@@ -1,3 +1,7 @@
+function featureBundleSource(name) {
+  return document.querySelector(`meta[name="eve-feature-${name}"]`)?.content;
+}
+
 function createCatalogueLoader(source, read, errorMessage, { removeScript = false } = {}) {
   let pending;
   return () => {
@@ -147,6 +151,15 @@ const itemIndustryShardCount = 64;
 const itemIndustryLoaders = new Map();
 const cacheIndustryRecipeData = createCatalogueShardCache(48);
 const itemCatalogueById = new Map();
+const loadObjectDirectory = createCatalogueLoader('data/object-directory.js', async () => {
+  const directory = await decodeCataloguePayload(window.eveObjectDirectoryPayload);
+  if (!Array.isArray(directory.structures) || !Array.isArray(directory.celestials)) {
+    throw new Error('Object directory is unavailable.');
+  }
+  delete window.eveObjectDirectoryPayload;
+  return directory;
+}, 'Object directory is unavailable.', { removeScript: true });
+
 const loadSolarSystemMetadata = createCatalogueLoader('data/combat-system-details.js', async () => {
   const source = window.eveCombatSystemDetails;
   const data = typeof source === 'string' ? await decodeCataloguePayload(source) : source;
@@ -162,12 +175,22 @@ async function loadSystemDirectory() {
     .filter(([, { name }]) => typeof name === 'string')
     .map(([id, { name, region }]) => region === 'Exordium' ? [id, name, true] : [id, name]);
 }
-const loadIndustryShared = createCatalogueLoader('data/item-industry/shared.js', () => {
+function checkIndustrySharedData() {
   if (!Array.isArray(window.eveInventionDecryptors) || !window.eveItemRelatedTypes) throw new Error(itemCatalogueError);
-}, itemCatalogueError);
-const loadIndustryEngine = createCatalogueLoader('js/industry.js', () => {
+}
+function checkIndustryEngine() {
   if (typeof renderIndustryPanel !== 'function') throw new Error(itemCatalogueError);
-}, itemCatalogueError);
+}
+
+const industryBundleSource = featureBundleSource('industry');
+const loadIndustryShared = createCatalogueLoader('data/item-industry/shared.js', checkIndustrySharedData, itemCatalogueError);
+const loadIndustryEngine = createCatalogueLoader('js/industry.js', checkIndustryEngine, itemCatalogueError);
+const loadIndustryFeature = industryBundleSource
+  ? createCatalogueLoader(industryBundleSource, () => {
+    checkIndustrySharedData();
+    checkIndustryEngine();
+  }, itemCatalogueError)
+  : () => Promise.all([loadIndustryShared(), loadIndustryEngine()]);
 
 function decodeCataloguePayload(encoded) {
   const bytes = typeof Uint8Array.fromBase64 === 'function' ? Uint8Array.fromBase64(encoded)
@@ -194,7 +217,7 @@ function loadItemIndustry(id) {
   if (!itemIndustryLoaders.has(index)) {
     itemIndustryLoaders.set(index, createCatalogueLoader(`data/item-industry/${index}.js`, async () => {
       const [rows, related, requiredFor] = await loadCatalogueShard(window.eveItemIndustry, index);
-      await Promise.all([loadIndustryShared(), loadIndustryEngine()]);
+      await loadIndustryFeature();
       for (const row of rows) {
         const [typeId, name] = row;
         const metadata = related[typeId];
@@ -206,7 +229,7 @@ function loadItemIndustry(id) {
       for (const [typeId, recipes] of Object.entries(requiredFor)) industryMaterialUses.set(Number(typeId), recipes);
     }, itemCatalogueError, { removeScript: true }));
   }
-  return Promise.all([loadIndustryShared(), itemIndustryLoaders.get(index)(), loadIndustryEngine()]);
+  return Promise.all([loadIndustryFeature(), itemIndustryLoaders.get(index)()]);
 }
 
 function getItemCatalogueById() {
@@ -342,7 +365,36 @@ function bindCatalogueDetailNavigation(info, catalogueTab, openRelatedItem) {
   });
 }
 
-function renderModuleCatalogue(initialModule, initialTab, initialSearch = '') {
+function captureCataloguePosition(content, x, y) {
+  const search = content.querySelector('#module-catalogue-search, #item-catalogue-search');
+  const results = content.querySelector('[data-module-results], [data-item-results]');
+  if (!search || !results) return;
+  const industry = content.querySelector('[data-required-for-material]');
+  return {
+    x, y, search: search.value,
+    category: content.querySelector('#module-catalogue-category, #item-catalogue-category')?.value,
+    slot: content.querySelector('#module-catalogue-slot')?.value,
+    scroll: results.scrollTop,
+    detailScroll: content.querySelector('.module-info-panel')?.scrollTop ?? 0,
+    rows: results.querySelector('ul')?.childElementCount ?? 0,
+    groups: new Map([...results.querySelectorAll('details > ul')].map(list =>
+      [list.getAttribute('aria-label'), { open: list.parentElement.open, rows: list.childElementCount }])),
+    industry: industry && {
+      id: industry.dataset.requiredForMaterial,
+      search: industry.querySelector('[data-required-for-search]').value,
+      rows: industry.querySelector('.module-related-list').childElementCount,
+      scroll: industry.scrollTop
+    }
+  };
+}
+
+function restoreCatalogueScroll(info, position) {
+  if (!position || !info.isConnected) return;
+  info.closest('.module-info-panel').scrollTop = position.detailScroll;
+  window.scrollTo(position.x, position.y);
+}
+
+function renderModuleCatalogue(initialModule, initialTab, initialSearch = '', position) {
   const searchText = typeof initialSearch === 'string' ? initialSearch : initialSearch.text;
   const linkedModules = new Set(initialSearch.names);
   moduleDirectoryIndex ??= buildModuleDirectoryIndex();
@@ -396,6 +448,7 @@ function renderModuleCatalogue(initialModule, initialTab, initialSearch = '') {
   const rowTemplate = document.createElement('template');
   const moduleSections = new WeakMap();
   const moduleBatchSize = 100;
+  let groupsToRestore = position?.groups;
   function cacheModuleRows(modules) {
     const missing = modules.filter(({ name }) => !directoryRows.has(name));
     if (!missing.length) return;
@@ -458,14 +511,19 @@ function renderModuleCatalogue(initialModule, initialTab, initialSearch = '') {
     const sections = results.querySelectorAll('details');
     groups.forEach(({ modules }, index) => {
       const section = sections[index];
+      const previous = groupsToRestore?.get(groups[index].name);
+      if (previous) section.open = previous.open;
       moduleSections.set(section, { modules, list: section.querySelector('ul'),
         more: section.querySelector('[data-more-module-rows]'), rendered: 0 });
       const selectedIndex = modules.findIndex(({ name }) => name === (selectedModule || initialModule));
-      if (section.open) appendModuleRows(section, selectedIndex + 1);
-      else section.addEventListener('toggle', () => {
+      if (section.open || previous?.rows || selectedIndex >= 0) {
+        appendModuleRows(section, Math.max(previous?.rows ?? 0, selectedIndex + 1));
+      }
+      if (!section.open) section.addEventListener('toggle', () => {
         if (section.isConnected && section.open && !moduleSections.get(section).rendered) appendModuleRows(section);
       });
     });
+    groupsToRestore = undefined;
   }
   async function selectModule(button, scrollToDetails = false) {
     const name = button?.dataset.moduleInfoName;
@@ -540,6 +598,10 @@ function renderModuleCatalogue(initialModule, initialTab, initialSearch = '') {
           };
           industryPanel.innerHTML = renderIndustryPanel(renderIndustry, recipes.length, '', blueprints, 'manufacturing', resolveLinkedInvention);
           bindIndustryPanel(industryPanel, renderIndustry, resolveLinkedInvention);
+          if (position && name === initialModule) {
+            await restoreIndustryRecipePosition(industryPanel, position.industry);
+            if (industryPanel.isConnected && !industryPanel.hidden) restoreCatalogueScroll(info, position);
+          }
         } catch {
           industryPending = false;
           if (industryPanel.isConnected) {
@@ -576,7 +638,9 @@ function renderModuleCatalogue(initialModule, initialTab, initialSearch = '') {
   results.addEventListener('error', event => {
     if (event.target.matches('.fit-module-icon')) event.target.remove();
   }, true);
-  search.value = searchText;
+  search.value = position?.search ?? searchText;
+  if (position?.category) categoryFilter.add(new Option(position.category, position.category, true, true));
+  if (position?.slot) slotFilter.add(new Option(position.slot, position.slot, true, true));
   search.addEventListener('input', updateResults);
   categoryFilter.addEventListener('change', updateResults);
   slotFilter.addEventListener('change', updateResults);
@@ -588,11 +652,14 @@ function renderModuleCatalogue(initialModule, initialTab, initialSearch = '') {
   });
   updateResults();
   const entry = directoryRows.get(initialModule)?.firstElementChild ??
-    results.querySelector('[data-module-info-name]');
+    (!position && results.querySelector('[data-module-info-name]'));
   if (entry) {
-    entry.closest('details').open = true;
-    void selectModule(entry, entry.dataset.moduleInfoName === initialModule);
+    if (!position) entry.closest('details').open = true;
+    void selectModule(entry, !position && entry.dataset.moduleInfoName === initialModule).then(() => {
+      if (selectedModule === entry.dataset.moduleInfoName) restoreCatalogueScroll(info, position);
+    });
   }
+  if (position) results.scrollTop = position.scroll;
 }
 
 function renderCatalogueInfoTabs(tabs, prefix, label) {
@@ -640,7 +707,7 @@ function renderModuleRelatedRows(items, relatedTypes, itemTab, formatDetails, ro
   }).join('');
 }
 
-async function renderItemCatalogue(initialItemId, initialTab, blueprintsOnly = false, initialSearch) {
+async function renderItemCatalogue(initialItemId, initialTab, blueprintsOnly = false, initialSearch, position) {
   const route = currentRoute;
   if (Number.isSafeInteger(initialItemId) && initialItemId > 0) {
     void loadItemInfo(initialItemId).catch(() => {});
@@ -664,7 +731,7 @@ async function renderItemCatalogue(initialItemId, initialTab, blueprintsOnly = f
   const search = databaseContent.querySelector('#item-catalogue-search');
   const searchText = initialSearch?.text ?? '';
   const linkedItems = new Set(initialSearch?.ids);
-  search.value = searchText;
+  search.value = position?.search ?? searchText;
   const category = databaseContent.querySelector('#item-catalogue-category');
   const clear = databaseContent.querySelector('#item-catalogue-clear');
   const count = databaseContent.querySelector('[data-item-count]');
@@ -710,6 +777,9 @@ async function renderItemCatalogue(initialItemId, initialTab, blueprintsOnly = f
     for (const [id, label] of blueprintGroups) category.add(new Option(label, String(id)));
   } else {
     for (const id of categories) category.add(new Option(labels[id], String(id)));
+  }
+  if (position?.category && [...category.options].some(option => option.value === position.category)) {
+    category.value = position.category;
   }
   let selection = initialItemId;
   const itemBatchSize = 100;
@@ -862,6 +932,10 @@ async function renderItemCatalogue(initialItemId, initialTab, blueprintsOnly = f
         ]);
         if (!industryPanel.isConnected || request !== detailRequest) return;
         await renderItemIndustry(industryPanel, getItemCatalogueById(), window.eveItemRelatedTypes);
+        if (position && id === initialItemId) {
+          await restoreIndustryRecipePosition(industryPanel, position.industry);
+          if (industryPanel.isConnected && !industryPanel.hidden) restoreCatalogueScroll(info, position);
+        }
       } catch {
         industryPending = false;
         industryPanel.textContent = 'Industry information could not be loaded. Reopen Industry to retry.';
@@ -961,11 +1035,17 @@ async function renderItemCatalogue(initialItemId, initialTab, blueprintsOnly = f
     }, true);
   }
   if (initial) {
-    if (!initialSearch) search.value = initial[1];
-    showItem(initialItemId);
+    if (!initialSearch && !position) search.value = initial[1];
+    void showItem(initialItemId).then(() => {
+      if (selection === initialItemId) restoreCatalogueScroll(info, position);
+    });
   }
   updateResults();
-  if (!initial && matches.length) {
+  if (position) {
+    while (renderedCount < Math.min(position.rows, matches.length)) appendItemBatch();
+    results.scrollTop = position.scroll;
+  }
+  if (!initial && !position && matches.length) {
     const [id] = matches[0];
     showItem(id);
     results.querySelector('[data-item-id]')?.setAttribute('aria-current', 'true');

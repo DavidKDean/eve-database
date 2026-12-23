@@ -1,0 +1,38 @@
+{
+  "version": "1",
+  "missingIndexedResources": 1801,
+  "packs": [
+    {
+      "name": "eve-preview-1-01.tar",
+      "extractInto": ".",
+      "files": 4800,
+      "inputBytes": 1558125991,
+      "bytes": 1561711104,
+      "sha256": "6606c294e3da8b4b6e70106b22568c8412d4081aac726abf1b6b805117d8c6dc"
+    },
+    {
+      "name": "eve-preview-1-02.tar",
+      "extractInto": ".",
+      "files": 4804,
+      "inputBytes": 1557959687,
+      "bytes": 1561560576,
+      "sha256": "72c6f9038f5b519a393d57ba6f7a5ae286efeba6e9b2d7253457bb82742343d0"
+    },
+    {
+      "name": "eve-preview-1-03.tar",
+      "extractInto": ".",
+      "files": 4697,
+      "inputBytes": 1561602921,
+      "bytes": 1565123584,
+      "sha256": "9b5a5100368b67c4e6cca0907ef5271b9d187515764d0f58eb2b1b9b73f0464a"
+    },
+    {
+      "name": "eve-preview-1-04.tar",
+      "extractInto": ".",
+      "files": 1846,
+      "inputBytes": 583311220,
+      "bytes": 584693248,
+      "sha256": "4e8b1226ad68de509e8980fb0f066bd63d3365df7e75656b9933037c2ea0697a"
+    }
+  ]
+}

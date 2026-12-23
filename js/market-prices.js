@@ -294,3 +294,9 @@ function startShipMarketPriceUpdates(onUpdate) {
   if (typeof requestIdleCallback === 'function') requestIdleCallback(refresh, { timeout: 1200 });
   else refresh();
 }
+
+let fitPriceFormat;
+function formatFitPrice(price) {
+  fitPriceFormat ??= new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return fitPriceFormat.format(price);
+}

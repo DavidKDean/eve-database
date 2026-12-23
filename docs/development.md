@@ -8,9 +8,13 @@
 2. Open a terminal in this folder and run `npm install`.
 3. Run `npm start` for the desktop app or `npm run browser` for the [local browser app](http://127.0.0.1:47654/).
 
+Run `npm run bundle:startup` to test the [bundled startup page](http://127.0.0.1:47654/index.bundled.html) with the local browser host. Packaged builds generate the same data and core JavaScript bundles from the deferred scripts in `index.html`. Combat Map loads its own bundle when opened. Fitting loads its shared statistics bundle when a hull or saved fit needs it. Killmails and fit-specific data remain on demand.
+
 Both commands load the workspace source. Reload the browser after frontend edits. Restart the local browser command after changes to the server or its list of allowed frontend scripts.
 
-Run `npm run build:win` to build the Windows Setup executable in `dist/`. Install it over an existing installation to move to the updater-enabled build. Keep the app ID, package name and installation directory stable across releases.
+On Windows, the workspace browser profile uses `%LOCALAPPDATA%\EVE Database\browser`. Its default model packs folder is `model-packs` inside that profile.
+
+Run `npm run build:win` to create Setup, its block map, and `latest.yml` in `dist/v<version>/`. The build verifies the installer before replacing the same version or removing recognized older distributions. A failed build leaves the previous distribution available. Keep the app ID, package name and installation directory stable across releases.
 
 For a hosted build, use `npm run build:win -- --config.publish.provider=generic --config.publish.url=https://your-release-host.example/path`. Upload the Setup executable and its block map to that URL, then publish the generated `latest.yml` after both files are available. Keep versioned assets available for differential downloads. Use a Windows signing certificate for publicly distributed builds. The build command creates the files locally and leaves publishing to the release operator.
 

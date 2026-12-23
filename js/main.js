@@ -9,6 +9,9 @@ const { browserUrl, startBrowserHost } = require('./browser-host');
 const { createShipPreviewHost, startDesktopShipPreview } = require('./ship-preview-host');
 const { createCombatMapService } = require('./combat-map-service');
 const { createAppSettings } = require('./app-updates');
+const { createModelPackLocation } = require('./model-pack-location');
+const { createModelPackInstaller } = require('./model-pack-installer');
+const { prepareWindowsProfile, prepareWindowsBrowserProfile, windowsProfilePaths } = require('./windows-profile');
 
 const appRoot = path.resolve(__dirname, '..');
 const indexPath = path.join(appRoot, 'index.html');
@@ -19,6 +22,7 @@ let browserHost;
 let serveShipPreview;
 let desktopPreviewUrl;
 let combatActivity;
+let appSettings;
 const shipPreviewLoads = new WeakMap();
 
 function finishShipPreviewLoad(contents, id) {
@@ -50,7 +54,11 @@ function allowAppPermission(contents, permission, details) {
 
 async function openBrowserApp(args) {
   try {
-    browserHost ??= startBrowserHost(appRoot, characterAction, serveShipPreview, localFitAction, saveShipSnapshot, combatActivity);
+    browserHost ??= startBrowserHost(appRoot, characterAction, serveShipPreview, localFitAction, saveShipSnapshot, combatActivity, {
+      version: app.getVersion(), openModelPacks: appSettings.openModelPacks,
+      modelPacksLocation: appSettings.modelPacksLocation, moveModelPacks: appSettings.moveModelPacks,
+      modelPackInstaller: appSettings.modelPackInstaller
+    });
     await browserHost;
     if (!args.includes('--no-open-browser')) await shell.openExternal(browserUrl);
   } catch {
@@ -94,6 +102,28 @@ function showWindow() {
 
 const launchInBrowser = process.argv.includes('--browser');
 const noOpenBrowser = process.argv.includes('--no-open-browser');
+const defaultWindowsProfile = process.platform === 'win32' && !app.commandLine.hasSwitch('user-data-dir');
+if (process.platform === 'win32' && app.isPackaged && process.argv.includes('--uninstall-model-packs')) {
+  const profiles = defaultWindowsProfile ? Object.values(windowsProfilePaths(app.getPath('appData'))) : [app.getPath('userData')];
+  void (async () => {
+    for (const profile of profiles) await createModelPackLocation(profile).uninstall();
+  })().then(() => app.exit(0), () => app.exit(1));
+  return;
+}
+if (defaultWindowsProfile) {
+  try {
+    const appData = app.getPath('appData');
+    const profile = launchInBrowser && !app.isPackaged
+      ? prepareWindowsBrowserProfile(process.env.LOCALAPPDATA || path.resolve(appData, '..', 'Local'))
+      : prepareWindowsProfile(appData);
+    app.setPath('userData', profile);
+    app.setPath('sessionData', profile);
+  } catch (error) {
+    dialog.showErrorBox('EVE Database', `Could not open the EVE Database profile. Close other copies of the app and try again.\n\n${error.message}`);
+    app.exit(1);
+    return;
+  }
+}
 if (!app.requestSingleInstanceLock({ launchInBrowser, noOpenBrowser })) {
   app.quit();
   return;
@@ -120,8 +150,9 @@ app.whenReady().then(() => {
       return shell.openExternal(`https://zkillboard.com/kill/${id}/`);
     }
   });
-  const modelPackDirectory = path.join(app.getPath('userData'), 'model-packs');
-  serveShipPreview = createShipPreviewHost(appRoot, path.join(app.getPath('userData'), 'ship-preview-assets'), net.fetch, modelPackDirectory);
+  const modelPacks = createModelPackLocation(app.getPath('userData'),
+    app.isPackaged ? path.dirname(app.getPath('exe')) : undefined);
+  serveShipPreview = createShipPreviewHost(appRoot, path.join(app.getPath('userData'), 'ship-preview-assets'), net.fetch, modelPacks.directory);
   ipcMain.handle('ship-snapshot:save', (event, request) =>
     isAppFrame(event) && saveShipSnapshot(request));
   ipcMain.handle('ship-preview:start', async event => {
@@ -152,7 +183,8 @@ app.whenReady().then(() => {
   localFitAction = createLocalFitLibrary(path.join(app.getPath('userData'), 'saved-fits.json'));
   ipcMain.handle('local-fits', (event, request) =>
     isAppFrame(event) ? localFitAction(request) : { error: 'Request denied.' });
-  const appSettings = createAppSettings(modelPackDirectory);
+  appSettings = createAppSettings(modelPacks);
+  appSettings.modelPackInstaller = createModelPackInstaller(modelPacks, net.fetch);
   ipcMain.handle('app-settings:version', event => isAppFrame(event) ? app.getVersion() : undefined);
   ipcMain.handle('app-settings:check-updates', event => {
     if (process.platform === 'win32' && isAppFrame(event)) {
@@ -162,6 +194,15 @@ app.whenReady().then(() => {
   ipcMain.handle('app-settings:open-model-packs', event => {
     if (isAppFrame(event)) return appSettings.openModelPacks();
   });
+  ipcMain.handle('app-settings:model-packs-location', event => {
+    if (isAppFrame(event)) return appSettings.modelPacksLocation();
+  });
+  ipcMain.handle('app-settings:move-model-packs', event => isAppFrame(event)
+    ? appSettings.moveModelPacks(BrowserWindow.fromWebContents(event.sender)) : { error: 'Request denied.' });
+  ipcMain.handle('app-settings:install-model-packs', event => isAppFrame(event)
+    ? appSettings.modelPackInstaller.start() : undefined);
+  ipcMain.handle('app-settings:model-packs-progress', event => isAppFrame(event)
+    ? appSettings.modelPackInstaller.status() : undefined);
   Menu.setApplicationMenu(null);
   if (launchInBrowser) void openBrowserApp(process.argv);
   else showWindow();

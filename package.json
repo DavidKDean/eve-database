@@ -1,6 +1,6 @@
 {
   "name": "eve-database-electron",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "An offline EVE reference database for ships, skills, and more",
   "main": "js/main.js",
   "private": true,
@@ -10,9 +10,12 @@
   "scripts": {
     "start": "electron .",
     "browser": "electron . --browser",
-    "build": "electron-builder",
-    "build:win": "electron-builder --win nsis --x64 --publish never",
-    "build:win:zip": "electron-builder --win zip"
+    "bundle:startup": "node scripts/bundle-startup-data.js",
+    "test:browser": "node scripts/browser-regressions.js",
+    "generate:ship-hull-labels": "node scripts/bundle-startup-data.js --write-ship-hull-labels",
+    "build": "electron-builder --config scripts/electron-builder.config.js",
+    "build:win": "node scripts/build-windows.js",
+    "build:win:zip": "electron-builder --config scripts/electron-builder.config.js --win zip"
   },
   "devDependencies": {
     "electron": "^45.8.2",
@@ -55,11 +58,15 @@
       "icon": "assets/branding/app_icon_ed.ico"
     },
     "nsis": {
-      "artifactName": "${productName} Setup ${version}.${ext}",
+      "artifactName": "EVE-Database-Setup-${version}.${ext}",
+      "oneClick": false,
+      "deleteAppDataOnUninstall": true,
+      "include": "build/windows-uninstaller.nsh",
       "runAfterFinish": false
     }
   },
   "dependencies": {
-    "electron-updater": "6.8.3"
+    "electron-updater": "6.8.3",
+    "tar": "8.1.10"
   }
 }

@@ -1,17 +1,26 @@
 const { randomUUID } = require('node:crypto');
 const { createServer } = require('node:http');
 const { createReadStream } = require('node:fs');
+const { pipeline } = require('node:stream');
 const { stat } = require('node:fs/promises');
 const path = require('node:path');
 const { previewPath, sendPreviewResponse } = require('./ship-preview-host');
 const { maxShipSnapshotLength } = require('./ship-snapshot-store');
 
 const browserUrl = 'http://127.0.0.1:47654';
+const generatedScripts = new Set([
+  'data/startup-data.js', 'js/startup-core.js', 'js/combat-map-feature.js',
+  'js/fitting-editor-feature.js', 'js/fitting-statistics-feature.js', 'js/industry-feature.js',
+  'js/ship-tree-feature.js', 'js/training-feature.js', 'js/masteries-feature.js', 'js/skills-feature.js',
+  'js/ships-directory-feature.js'
+]);
 const staticFiles = new Set([
-  'index.html', 'css/styles.css', 'js/character-profiles.js', 'js/renderer.js',
+  'index.html', 'index.bundled.html', 'css/styles.css', 'js/character-profiles.js', 'js/renderer.js',
   'js/market-prices.js', 'js/ship-tree.js', 'js/catalogue.js', 'js/industry.js',
-  'js/fitting-calculations.js', 'js/ship-fitting.js', 'js/skill-training.js',
-  'js/ship-model.js', 'js/ship-preview-preload.js', 'js/combat-map.js'
+  'js/fitting-calculations.js', 'js/ship-fitting.js', 'js/skill-training.js', 'js/training-plans.js',
+  'js/ship-model.js', 'js/ship-preview-preload.js', 'js/combat-map.js', 'js/combat-feed.js',
+  'js/combat-killmail.js', 'js/fitting-shared.js', 'js/object-viewer.js', 'js/masteries.js',
+  'js/skills-directory.js', 'js/ships-directory.js', ...generatedScripts
 ]);
 const apiActions = new Set(['load', 'cancel', 'refresh', 'disconnect', 'lookup', 'list-fittings', 'save-fitting', 'delete-fitting']);
 const contentTypes = {
@@ -34,7 +43,7 @@ async function readArgument(request, maxBytes = 4096) {
   return JSON.parse(Buffer.concat(chunks).toString());
 }
 
-function startBrowserHost(directory, runCharacterAction, serveShipPreview, runLocalFitAction, saveShipSnapshot, combatActivity) {
+function startBrowserHost(directory, runCharacterAction, serveShipPreview, runLocalFitAction, saveShipSnapshot, combatActivity, appSettings, { port } = {}) {
   const origin = new URL(browserUrl);
   // Electron synthesizes metadata for entries inside an ASAR archive.
   const archiveMetadata = path.extname(directory).toLowerCase() === '.asar'
@@ -59,7 +68,7 @@ function startBrowserHost(directory, runCharacterAction, serveShipPreview, runLo
   }
 
   async function api(pathname, request, response) {
-    if (request.method !== 'POST' || request.headers.origin !== browserUrl ||
+    if (request.method !== 'POST' || request.headers.origin !== origin.origin ||
         request.headers['content-type'] !== 'application/json') {
       response.writeHead(403).end();
       return;
@@ -69,7 +78,20 @@ function startBrowserHost(directory, runCharacterAction, serveShipPreview, runLo
       : action === 'ship-snapshot' ? maxShipSnapshotLength + 256 : 4096;
     const value = await readArgument(request, maxBytes);
     let result = { error: 'Request denied.' };
-    if (action === 'combat-map' && combatActivity) {
+    if (action === 'app-version' && appSettings) {
+      result = { data: appSettings.version };
+    } else if (action === 'open-model-packs' && appSettings) {
+      await appSettings.openModelPacks();
+      result = { data: true };
+    } else if (action === 'model-packs-location' && appSettings?.modelPacksLocation) {
+      result = { data: await appSettings.modelPacksLocation() };
+    } else if (action === 'move-model-packs' && appSettings?.moveModelPacks) {
+      result = await appSettings.moveModelPacks();
+    } else if (action === 'install-model-packs' && appSettings?.modelPackInstaller) {
+      result = { data: appSettings.modelPackInstaller.start() };
+    } else if (action === 'model-packs-progress' && appSettings?.modelPackInstaller) {
+      result = { data: appSettings.modelPackInstaller.status() };
+    } else if (action === 'combat-map' && combatActivity) {
       result = await combatActivity(value);
     } else if (action === 'local-fits' && runLocalFitAction) {
       result = runLocalFitAction(value);
@@ -94,8 +116,12 @@ function startBrowserHost(directory, runCharacterAction, serveShipPreview, runLo
       response.writeHead(404).end();
       return;
     }
-    const filename = path.join(directory, file);
-    const entry = await stat(filename, { bigint: true }).catch(() => null);
+    let filename = path.join(directory, file === 'index.bundled.html' ? '.build/startup/index.html' : file);
+    let entry = await stat(filename, { bigint: true }).catch(() => null);
+    if (!entry && generatedScripts.has(file)) {
+      filename = path.join(directory, '.build/startup', file);
+      entry = await stat(filename, { bigint: true }).catch(() => null);
+    }
     if (!entry?.isFile()) {
       response.writeHead(404).end();
       return;
@@ -110,6 +136,7 @@ function startBrowserHost(directory, runCharacterAction, serveShipPreview, runLo
       'Cache-Control': validator ? 'no-cache' : 'no-store',
       'Content-Security-Policy': "frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
     };
+    if (generatedScripts.has(file)) headers.Vary = 'Accept-Encoding';
     if (validator) {
       headers.ETag = validator;
       if (request.headers['if-none-match']?.split(',').some(value => {
@@ -120,8 +147,17 @@ function startBrowserHost(directory, runCharacterAction, serveShipPreview, runLo
         return;
       }
     }
+    const acceptsGzip = request.headers['accept-encoding']?.split(',').some(value => value.trim() === 'gzip');
+    if (generatedScripts.has(file) && acceptsGzip) {
+      const compressed = await stat(filename + '.gz', { bigint: true }).catch(() => null);
+      if (compressed?.isFile() && compressed.mtimeNs >= entry.mtimeNs) {
+        filename += '.gz';
+        entry = compressed;
+        headers['Content-Encoding'] = 'gzip';
+      }
+    }
     response.writeHead(200, { ...headers, 'Content-Length': String(entry.size) });
-    createReadStream(filename).on('error', () => response.destroy()).pipe(response);
+    pipeline(createReadStream(filename), response, () => {});
   }
 
   const server = createServer(async (request, response) => {
@@ -133,12 +169,13 @@ function startBrowserHost(directory, runCharacterAction, serveShipPreview, runLo
       return;
     }
     try {
-      const url = new URL(request.url, browserUrl);
+      const url = new URL(request.url, origin);
       const pathname = decodeURIComponent(url.pathname);
       if (pathname.startsWith('/api/')) {
         await api(pathname, request, response);
       } else if (pathname.startsWith(previewPath) && serveShipPreview) {
-        await sendPreviewResponse(response, await serveShipPreview(pathname, request.method, url.searchParams.get('ship')), true);
+        await sendPreviewResponse(response, await serveShipPreview(pathname, request.method,
+          url.searchParams.get('ship'), request.headers), true);
       } else if (request.method === 'GET') {
         await sendFile(pathname, request, response);
       } else {
@@ -151,7 +188,10 @@ function startBrowserHost(directory, runCharacterAction, serveShipPreview, runLo
   });
   return new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(Number(origin.port), origin.hostname, () => resolve(server));
+    server.listen(port ?? Number(origin.port), origin.hostname, () => {
+      origin.port = String(server.address().port);
+      resolve(server);
+    });
   });
 }
 

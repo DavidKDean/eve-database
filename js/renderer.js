@@ -24,16 +24,6 @@ const shipAttributeLoaders = new Map();
 const loadShipBonusLinks = createCatalogueLoader('data/ship-bonus-links.js?v=by-ship-type', () => {
   if (!window.eveShipBonusLinks) throw new Error('Could not load ship bonus links.');
 }, 'Could not load ship bonus links.', { removeScript: true });
-const specificShipTreeGroups = new Set([9, 17, 21, 25, 41, 44, 47, 2101, 2102, 2108, 2110, 2111, 2112]);
-const shipTreeHullLabels = new Map(Object.values(eveShipTreeFactions).flatMap(({ nodes }) =>
-  nodes.flatMap(node => {
-    const groupId = node[3];
-    if (!specificShipTreeGroups.has(groupId)) return [];
-    const label = groupId === 21 ? 'Logistics Cruiser' : eveShipTreeGroups[groupId];
-    return (node[7] ?? []).map(([typeId]) => [typeId, label]);
-  })
-));
-
 function shipHullClass(ship, fallback = 'Uncategorized') {
   return catalogGroupRecords.get(ship.typeId ?? eveShipTypeIds.get(ship.id))?.officialGroup || ship.class || fallback;
 }
@@ -230,8 +220,6 @@ function buildSkillCatalogue() {
     };
   }).sort((a, b) => a.name.localeCompare(b.name));
 }
-const list = document.getElementById('ship-list');
-const empty = document.getElementById('empty-state');
 const toast = document.getElementById('toast');
 const skillDetails = document.getElementById('skill-details');
 const skillDetailsStack = document.getElementById('skill-details-stack');
@@ -386,12 +374,12 @@ function getSkillCatalogue() {
   for (const category of categories.values()) category.skills.sort((a, b) => a.name.localeCompare(b.name));
   return skillCatalogue = { skills, byName, categories };
 }
-let selectedSkillCategory;
 
 let shipMasteryIndex;
 function collectMasteries() {
   if (shipMasteryIndex) return shipMasteryIndex;
   const masteries = new Map();
+  const skillLists = new WeakMap();
   for (const ship of ships) {
     const readTiers = shipMasteryTierLoaders.get(ship);
     const mastery = readTiers ? readTiers() : ship.page?.masteryTiers;
@@ -403,11 +391,16 @@ function collectMasteries() {
         if (!ships.has(ship.id)) ships.set(ship.id, { name: ship.name, levels: new Set() });
         ships.get(ship.id).levels.add(tier);
 
-        const skills = (group.skills || []).map(skill => typeof skill === 'string' ? skill : skill.name);
-        if (!skills.length) continue;
+        if (!group.skills?.length) continue;
+        let skillList = skillLists.get(group.skills);
+        if (!skillList) {
+          const skills = group.skills.map(skill => typeof skill === 'string' ? skill : skill.name);
+          skillList = { skills, signature: JSON.stringify([...skills].sort()) };
+          skillLists.set(group.skills, skillList);
+        }
+        const { skills, signature } = skillList;
         if (!tiers.has(tier)) tiers.set(tier, new Map());
         const variants = tiers.get(tier);
-        const signature = JSON.stringify([...skills].sort());
         if (!variants.has(signature)) variants.set(signature, { skills, ships: new Set() });
         variants.get(signature).ships.add(ship.name);
       }
@@ -531,45 +524,6 @@ function handleMasteryPlanning(event) {
   return true;
 }
 
-function renderMasteryTierRequirements(tiers, tier, showSectionToggle = true, options) {
-  const variants = [...(tiers.get(tier)?.values() || [])];
-  if (!variants.length) return '<span class="certificate-level-empty" aria-label="No ship data yet">—</span>';
-  const renderRequirements = ({ skills }) => renderMasteryRequirements(skills, showSectionToggle, options);
-  if (variants.length === 1) return renderRequirements(variants[0]);
-  return `<strong>Needs Verification</strong>${variants.map(variant =>
-    `<p>${escapeHtml([...variant.ships].sort().join(', '))}</p>${renderRequirements(variant)}`
-  ).join('')}`;
-}
-
-function renderMasteryTierControls(tiers, tier) {
-  const variants = [...(tiers.get(tier)?.values() || [])];
-  if (!variants.length) return '';
-  const plans = variants.map(({ skills, ships }) => renderPlanMissingMasteryButton(skills,
-    variants.length > 1 ? `Plan Missing Skills · ${[...ships].sort().join(', ')}` : undefined
-  )).join('');
-  const hasBranches = variants.some(({ skills }) => skills.some(skill =>
-    getSkillCatalogue().byName.get(parseSkillRequirement(skill).name)?.requirements?.length));
-  const showMissingFilter = !activeCharacterRanks || Boolean(plans);
-  if (!hasBranches && !showMissingFilter) return '<div class="certificate-tier-controls" aria-hidden="true"></div>';
-  return `<div class="certificate-tier-controls">
-    <div class="certificate-tier-leading">
-    ${hasBranches ? renderRequirementSectionToggle(true) : ''}
-    ${showMissingFilter ? `<label class="mastery-missing-toggle">
-      <input type="checkbox" data-mastery-missing-only${activeCharacterRanks ? '' : ' disabled aria-describedby="mastery-missing-hint"'}>
-      <span>Show Missing Skills</span>
-    </label>` : ''}
-    </div>
-    ${plans ? `<div class="certificate-tier-plans">${plans}</div>` : ''}
-  </div>`;
-}
-
-function renderMasteryDatabaseTable(name, tiers) {
-  return `<div class="certificate-table-wrap"><table class="certificate-table" aria-label="${escapeHtml(name)} requirements">
-    <thead><tr>${masteryLevels.map(tier => `<th scope="col" aria-label="Level ${tier}"><span class="mastery-level-heading">${renderCertificateBadge(tier)}</span></th>`).join('')}</tr></thead>
-    <tbody><tr>${masteryLevels.map(tier => `<td><div class="certificate-compare-skills" tabindex="0" role="region" aria-label="Tier ${tier} skills">${renderMasteryTierRequirements(tiers, tier, true, { showRequiredLevel: true })}</div></td>`).join('')}</tr></tbody>
-  </table></div>`;
-}
-
 function countMissingMasterySkills(skills) {
   const missing = new Set();
   for (const skill of skills) {
@@ -577,184 +531,6 @@ function countMissingMasterySkills(skills) {
     if (rank > 0 && !complete) missing.add(name.toLowerCase());
   }
   return missing.size;
-}
-
-function renderMasteryTierOption(tier, variants, selected, prefix) {
-  const available = Boolean(variants?.size);
-  const counts = activeCharacterRanks && available
-    ? [...variants.values()].map(({ skills }) => countMissingMasterySkills(skills)) : [];
-  const low = counts.length ? Math.min(...counts) : null;
-  const high = counts.length ? Math.max(...counts) : null;
-  const count = low === high ? low : `${low}–${high}`;
-  const label = count === 0 ? `Level ${tier}, all required skills learned` :
-    count === null ? `Level ${tier}` : `Level ${tier}, ${count} missing ${count === 1 ? 'skill' : 'skills'}`;
-  return `<button class="quiet-button" type="button" data-mastery-tier="${tier}"
-    aria-label="${label}" title="${label}" aria-pressed="${tier === selected}"
-    aria-controls="${prefix}-${tier}"${available ? '' : ' disabled'}>${renderCertificateBadge(tier)}${count === null ? '' :
-      `<span class="mastery-tier-count${count === 0 ? ' is-complete' : ''}" aria-hidden="true">${count === 0 ? '✓' : count}</span>`}</button>`;
-}
-
-function renderMasteryCertificate(name, tiers, ships, index) {
-  const description = skillCertificateDetails[name]?.description;
-  const selected = masteryLevels.find(tier => tiers.get(tier)?.size);
-  const prefix = `mastery-${index}`;
-  return `<article class="mastery-detail" data-mastery-certificate aria-labelledby="${prefix}-heading">
-    <h2 id="${prefix}-heading">${escapeHtml(name)}</h2>
-    <p class="certificate-description"${description ? ' tabindex="0"' : ' aria-hidden="true"'}>${escapeHtml(description || '')}</p>
-    <div class="certificate-tier-picker" role="group" aria-label="Mastery tier">
-      ${masteryLevels.map(tier => renderMasteryTierOption(tier, tiers.get(tier), selected, prefix)).join('')}
-    </div>
-    ${masteryLevels.map(tier => `<div class="certificate-single-tier" id="${prefix}-${tier}" data-mastery-panel="${tier}"
-      role="region" aria-label="Level ${tier} requirements"${tier === selected ? '' : ' hidden'}>
-      ${renderMasteryTierControls(tiers, tier)}
-      <div class="certificate-tier-requirements">${renderMasteryTierRequirements(tiers, tier, false)}</div>
-      <p class="subhead certificate-tier-complete">All skills for this tier are trained.</p>
-    </div>`).join('')}
-    <button type="button" class="quiet-button certificate-compare-button" data-open-mastery-comparison aria-haspopup="dialog">Compare Tiers</button>
-    <dialog class="certificate-compare" aria-labelledby="${prefix}-compare-heading" closedby="any">
-      <header class="certificate-compare-heading">
-        <h2 id="${prefix}-compare-heading">${escapeHtml(name)}</h2>
-        <form class="certificate-compare-close" method="dialog">
-          <button type="submit" class="quiet-button" autofocus aria-label="Close tier comparison">×</button>
-        </form>
-      </header>
-    </dialog>
-    ${renderMasteryShips(ships, selected)}
-  </article>`;
-}
-
-function selectMasteryTier(button) {
-  const certificate = button.closest('[data-mastery-certificate]');
-  const selected = button.dataset.masteryTier;
-  for (const option of certificate.querySelectorAll('[data-mastery-tier]')) {
-    option.setAttribute('aria-pressed', String(option === button));
-  }
-  for (const panel of certificate.querySelectorAll('[data-mastery-panel]')) {
-    panel.hidden = panel.dataset.masteryPanel !== selected;
-  }
-  for (const row of certificate.querySelectorAll('[data-mastery-ship-tiers]')) {
-    row.hidden = !row.dataset.masteryShipTiers.split(' ').includes(selected);
-  }
-  certificate.querySelector('.mastery-ship-scroll').scrollTop = 0;
-}
-
-let masteryDirectoryIndex;
-function buildMasteryDirectoryIndex() {
-  const certificates = [...collectMasteries()].sort(([a], [b]) => a.localeCompare(b));
-  const shipOptions = new Map();
-  const searchEntries = certificates.map(([name, { tiers, ships }]) => {
-    for (const [id, ship] of ships) shipOptions.set(id, ship.name);
-    const terms = new Set([name.toLowerCase()]);
-    for (const variants of tiers.values()) {
-      for (const { skills } of variants.values()) {
-        for (const skill of skills) terms.add(parseSkillRequirement(skill).name.toLowerCase());
-      }
-    }
-    return { terms: [...terms], ships };
-  });
-  const options = [...shipOptions].sort(([, a], [, b]) => a.localeCompare(b));
-  return { certificates, searchEntries, options };
-}
-
-function renderMasteryDatabase() {
-  masteryDirectoryIndex ??= buildMasteryDirectoryIndex();
-  const { certificates, searchEntries, options } = masteryDirectoryIndex;
-  if (!certificates.length) {
-    databaseContent.innerHTML = '<p class="subhead">No ship mastery data yet.</p>';
-    return;
-  }
-  databaseContent.innerHTML = `
-    <div class="mastery-workspace">
-      <nav class="mastery-directory" aria-label="Mastery certificates">
-        <div class="mastery-filters" aria-label="Mastery filters">
-          <label class="field">
-            <input type="search" id="mastery-search" aria-label="Search Masteries" placeholder="Search Masteries" autocomplete="off">
-          </label>
-          <label class="field">
-            <select id="mastery-ship-filter" aria-label="Filter by Ship"><option value="">All ships</option>${options.map(([id, name]) =>
-              `<option value="${escapeHtml(id)}">${escapeHtml(name)}</option>`
-            ).join('')}</select>
-          </label>
-        </div>
-        ${activeCharacterRanks ? '' : '<p class="subhead" id="mastery-missing-hint">Select a character to filter by training progress.</p>'}
-        <p class="subhead" id="mastery-filter-status" role="status"></p>
-        <div class="mastery-directory-list">${certificates.map(([name], index) =>
-          `<button type="button" data-mastery-entry="${index}" aria-pressed="false">${escapeHtml(name)}</button>`
-        ).join('')}</div>
-      </nav>
-      <div id="mastery-selection"></div>
-    </div>`;
-
-  const search = databaseContent.querySelector('#mastery-search');
-  const shipFilter = databaseContent.querySelector('#mastery-ship-filter');
-  const status = databaseContent.querySelector('#mastery-filter-status');
-  const entries = [...databaseContent.querySelectorAll('[data-mastery-entry]')];
-  const selection = databaseContent.querySelector('#mastery-selection');
-  let selected = null;
-  let missingOnly = false;
-  function selectCertificate(entry) {
-    if (entry === selected) return;
-    const toggle = selection.querySelector('[data-mastery-missing-only]');
-    if (toggle) missingOnly = toggle.checked;
-    selected?.setAttribute('aria-pressed', 'false');
-    selected = entry;
-    if (!entry) {
-      selection.innerHTML = '';
-      return;
-    }
-    const index = Number(entry.dataset.masteryEntry);
-    const [name, { tiers, ships }] = certificates[index];
-    entry.setAttribute('aria-pressed', 'true');
-    selection.innerHTML = renderMasteryCertificate(name, tiers, ships, index);
-    selection.querySelector('[data-open-mastery-comparison]').addEventListener('click', event => {
-      event.currentTarget.nextElementSibling.insertAdjacentHTML('beforeend', renderMasteryDatabaseTable(name, tiers));
-    }, { once: true });
-    setMasteryMissingOnly(missingOnly);
-  }
-  for (const entry of entries) entry.addEventListener('click', () => selectCertificate(entry));
-  function filterCertificates() {
-    const query = search.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
-    const shipId = shipFilter.value;
-    let matches = 0;
-    entries.forEach((entry, index) => {
-      const certificate = searchEntries[index];
-      const match = (!shipId || certificate.ships.has(shipId)) &&
-        (!query.length || certificate.terms.some(term => query.every(word => term.includes(word))));
-      entry.hidden = !match;
-      if (match) matches++;
-    });
-    status.textContent = matches ? `${matches} ${matches === 1 ? 'certificate' : 'certificates'}` : 'No certificates match these filters.';
-    if (!selected || selected.hidden) selectCertificate(entries.find(entry => !entry.hidden) ?? null);
-  }
-  search.addEventListener('input', filterCertificates);
-  shipFilter.addEventListener('change', filterCertificates);
-  filterCertificates();
-}
-
-function setMasteryMissingOnly(checked) {
-  for (const toggle of databaseContent.querySelectorAll('[data-mastery-missing-only]')) {
-    toggle.checked = !toggle.disabled && checked;
-  }
-}
-
-function renderMasteryShips(ships, selectedTier) {
-  const rows = [...ships].sort(([, a], [, b]) => a.name.localeCompare(b.name));
-  return `<section class="mastery-ship-list">
-    <h3>Ships Using This Mastery</h3>
-    <div class="mastery-ship-scroll" role="region" aria-label="Ships Using This Mastery" tabindex="0">
-    <table class="mastery-ship-table" aria-label="Ships Using This Mastery">
-    <thead><tr><th scope="col">Ship</th><th scope="col">Mastery levels</th></tr></thead>
-    <tbody>${rows.map(([id, { name, levels }]) => {
-      const tiers = masteryLevels.filter(tier => levels.has(tier));
-      return `<tr data-mastery-ship-tiers="${tiers.join(' ')}"${tiers.includes(selectedTier) ? '' : ' hidden'}>
-      <td><button type="button" class="ship-reference" data-database-ship="${escapeHtml(id)}">${escapeHtml(name)}</button></td>
-      <td><span class="mastery-ship-badges">${tiers.map(tier =>
-        `<span role="img" aria-label="Mastery level ${tier}">${renderCertificateBadge(tier)}</span>`
-      ).join('')}</span></td>
-    </tr>`;
-    }).join('')}</tbody>
-    </table></div>
-  </section>`;
 }
 
 function renderLastViewedCard() {
@@ -796,262 +572,79 @@ function renderLastViewedCard() {
   </button>`;
 }
 
-function renderSkillBrowser() {
-  const { categories } = getSkillCatalogue();
-  databaseContent.innerHTML = `
-    <div class="skill-browser">
-      <div class="skill-browser-heading">
-        <h2 id="skill-browser-title" tabindex="-1">Skills</h2>
-        ${activeCharacterRanks ? '' : renderConnectCharacterButton()}
-      </div>
-      <div class="skill-category-grid" role="group" aria-label="Skill categories">
-        ${[...categories.values()].map(({ id, name, icon, skills }) => `
-          <button type="button" class="skill-category" data-skill-category="${escapeHtml(id)}"
-            aria-controls="skill-category-results" aria-pressed="false">
-            ${icon ? `<span class="skill-category-icon" aria-hidden="true"><img src="${escapeHtml(localArtwork(icon))}" alt=""></span>` : ''}
-            <span class="skill-category-name">${escapeHtml(name)}</span>
-            <span class="skill-category-count">${skills.length}</span>
-          </button>`).join('')}
-      </div>
-      <section class="skill-browser-section" aria-labelledby="skill-results-heading">
-        <h3 id="skill-results-heading" aria-live="polite"></h3>
-        <div class="skill-browser-results" id="skill-category-results"></div>
-      </section>
-    </div>`;
-  if (activeCharacterRanks) refreshSkillCategoryProgress();
-  selectSkillCategory(selectedSkillCategory ?? categories.keys().next().value);
-}
-
-function refreshSkillCategoryProgress() {
-  const { categories } = getSkillCatalogue();
-  for (const button of databaseContent.querySelectorAll('[data-skill-category]')) {
-    const { skills } = categories.get(button.dataset.skillCategory);
-    const totalLevels = skills.length * masteryLevels.length;
-    const learnedLevels = skills.reduce((total, { name }) => {
-      const rank = readLearnedSkillRank(name);
-      return Number.isInteger(rank) && rank > 0 && rank <= masteryLevels.length ? total + rank : total;
-    }, 0);
-    const progress = totalLevels ? learnedLevels / totalLevels * 100 : 0;
-    const description = `${learnedLevels} of ${totalLevels} levels learned`;
-    button.style.setProperty('--skill-category-progress', `${progress}%`);
-    button.classList.toggle('is-complete', totalLevels > 0 && learnedLevels === totalLevels);
-    button.setAttribute('aria-description', description);
-    button.title = description;
-  }
-}
-
 function skillCatalogueLevel(learnedRank) {
   const level = masteryLevels[learnedRank - 1];
   return level ? `Level ${level}` : 'Unlearned';
 }
 
-function selectSkillCategory(id) {
-  const category = getSkillCatalogue().categories.get(id);
-  if (!category) return;
+const loadObjectViewerFeature = createCatalogueLoader('js/object-viewer.js?v=lazy-viewer', () => {
+  if (typeof renderObjectViewer !== 'function') throw new Error('Object viewer script did not initialize.');
+}, 'Object viewer script could not load.');
 
-  if (id !== selectedSkillCategory) closeSkillDetails();
-  selectedSkillCategory = id;
-  for (const button of databaseContent.querySelectorAll('[data-skill-category]')) {
-    button.setAttribute('aria-pressed', String(button.dataset.skillCategory === id));
+const loadMasteriesFeature = createCatalogueLoader(featureBundleSource('masteries') ?? 'js/masteries.js', () => {
+  if (typeof renderMasteryDatabase !== 'function') throw new Error('Masteries script did not initialize.');
+}, 'Masteries script could not load.');
+
+const loadSkillsFeature = createCatalogueLoader(featureBundleSource('skills') ?? 'js/skills-directory.js', () => {
+  if (typeof renderSkillBrowser !== 'function') throw new Error('Skills script did not initialize.');
+}, 'Skills script could not load.');
+
+const loadShipsDirectoryFeature = createCatalogueLoader(featureBundleSource('ships-directory') ?? 'js/ships-directory.js', () => {
+  if (typeof renderCatalog !== 'function') throw new Error('Ships directory script did not initialize.');
+}, 'Ships directory script could not load.');
+
+const trainingBundleSource = featureBundleSource('training');
+const loadTrainingView = createCatalogueLoader(trainingBundleSource ?? 'js/skill-training.js', () => {
+  if (typeof renderSkillTraining !== 'function' ||
+      (trainingBundleSource && typeof corePlanGoals === 'undefined')) {
+    throw new Error('Training script did not initialize.');
   }
-  databaseContent.querySelector('#skill-results-heading').textContent = category.name;
-  const results = databaseContent.querySelector('#skill-category-results');
-  const skillDetailsTrigger = skillDetailsTriggers.get(skillDetails);
-  const opener = skillDetailsTrigger && results.contains(skillDetailsTrigger) ? skillDetailsTrigger.dataset.skillReference : undefined;
-  const { skills } = category;
-  results.innerHTML = skills.length ? `<ul class="database-skill-list" role="list">${skills.map(skill => {
-    const skillId = escapeHtml(skill.id);
-    const name = escapeHtml(skill.name);
-    const learnedRank = readLearnedSkillRank(skill.name);
-    return `<li class="skill-catalogue-entry">
-      <button type="button" class="skill-catalogue-row${activeCharacterRanks ? '' : ' is-reference-only'}" data-skill-reference="${name}"
-        ${skillDetailsTriggerAttributes}
-        aria-labelledby="skill-name-${skillId}"${activeCharacterRanks ? ` aria-describedby="skill-level-${skillId}"` : ''}>
-        ${activeCharacterRanks ? renderSkillDiodes(masteryLevels.length, learnedRank) : ''}
-        <span class="skill-catalogue-name" id="skill-name-${skillId}">${name}</span>
-        ${activeCharacterRanks ? `<span class="skill-catalogue-level${learnedRank ? '' : ' sr-only'}" id="skill-level-${skillId}">${skillCatalogueLevel(learnedRank)}</span>` : ''}
-      </button>
-    </li>`;
-  }).join('')}</ul>` : '<p class="subhead">No skills have been added in this category yet.</p>';
-  if (opener) setSkillDetailsTrigger(skillDetails, [...results.querySelectorAll('[data-skill-reference]')]
-    .find(button => button.dataset.skillReference === opener));
-  results.scrollTop = 0;
+}, 'Training script could not load.');
+const loadTrainingPresets = trainingBundleSource ? null : createCatalogueLoader('data/training-presets.js', () => {
+  if (typeof corePlanGoals === 'undefined') throw new Error('Training presets did not initialize.');
+}, 'Training presets could not load.');
+let trainingReady = false;
+
+const shipTreeBundleSource = featureBundleSource('ship-tree');
+const shipTreeInitialized = () => typeof renderShipTree === 'function' &&
+  typeof eveShipTreeFactions !== 'undefined' && typeof eveShipTreeGroupDetails !== 'undefined';
+const shipTreeSources = shipTreeBundleSource
+  ? [[shipTreeBundleSource, shipTreeInitialized]]
+  : [
+    ['data/ship-tree-layout.js', () => typeof eveShipTreeFactions !== 'undefined'],
+    ['data/ship-tree-group-details.js', () => typeof eveShipTreeGroupDetails !== 'undefined'],
+    ['js/ship-tree.js', () => typeof renderShipTree === 'function']
+  ];
+const shipTreeLoaders = shipTreeSources.map(([source, initialized]) => createCatalogueLoader(source, () => {
+  if (!initialized()) throw new Error('Ship Tree script did not initialize.');
+}, 'Ship Tree script could not load.'));
+let shipTreeReady = false;
+
+const loadFittingFeature = createCatalogueLoader(featureBundleSource('fitting-editor') ?? 'js/ship-fitting.js?v=lazy-feature', () => {
+  if (typeof renderShipFitting !== 'function') throw new Error('Fitting script did not initialize.');
+}, 'Fitting script could not load.');
+const loadCombatMapFeature = createCatalogueLoader(featureBundleSource('combat-map') ?? 'js/combat-map.js?v=lazy-feature', () => {
+  if (typeof renderCombatMap !== 'function') throw new Error('Combat Map script did not initialize.');
+}, 'Combat Map script could not load.');
+
+function renderFeatureError(title, retry) {
+  databaseContent.innerHTML = `<section class="subhead"><p role="status">${title} could not start.</p>
+    <button type="button" class="quiet-button">Retry</button></section>`;
+  databaseContent.querySelector('button').addEventListener('click', retry);
 }
 
-const objectViewerStates = new Map();
-
-const objectDirectories = new Map();
-const loadObjectDirectory = createCatalogueLoader('data/object-directory.js', async () => {
-  const directory = await decodeCataloguePayload(window.eveObjectDirectoryPayload);
-  if (!Array.isArray(directory.structures) || !Array.isArray(directory.celestials)) {
-    throw new Error('Object directory is unavailable.');
-  }
-  delete window.eveObjectDirectoryPayload;
-  return directory;
-}, 'Object directory is unavailable.', { removeScript: true });
-
-function objectDirectoryRecords(directory, structures) {
-  const cached = objectDirectories.get(structures);
-  if (cached?.directory === directory) return cached;
-  const knownFactions = { Amarr: 'Amarr Empire', Caldari: 'Caldari State', Gallente: 'Gallente Federation', Minmatar: 'Minmatar Republic' };
-  const records = structures ? directory.structures
-    .map(([id, name, category, type]) => {
-      return { id, name, type,
-        faction: window.eveStructureFactions?.[id] ?? (category === 65 || type === 'Skyhook' || type === 'Sovereignty Hub'
-          ? 'Upwell Consortium' : knownFactions[name.split(' ')[0]] ?? 'Unspecified') };
-    })
-    : [...window.eveCelestialTypes.map(([id, name, type, description]) => ({ id, name, type: type === 'Sun' ? 'Star' : name.startsWith('Gas Cloud ') ? 'Gas Cloud' : type, description })),
-      ...directory.celestials.map(([id, name, type]) => ({ id, name, type }))];
-  records.sort((a, b) => (a.faction ?? '').localeCompare(b.faction ?? '') || a.type.localeCompare(b.type) || a.name.localeCompare(b.name));
-  for (const record of records) record.searchName = record.name.toLowerCase();
-  const entry = { directory, records, fullMarkup: null };
-  objectDirectories.set(structures, entry);
-  return entry;
-}
-
-async function renderObjectViewer(structures) {
+async function openFittingForShip(ship) {
   const route = currentRoute;
-  const saved = objectViewerStates.get(structures) ?? {};
-  const state = { ...saved };
-  objectViewerStates.set(structures, state);
-  const title = structures ? 'Structures' : 'Celestials';
-  databaseContent.innerHTML = `<section class="object-viewer" aria-label="${title}">
-    <nav aria-label="${title} directory"><h2>${title}</h2>
-    ${structures ? '<label class="field">Faction<select data-object-faction></select></label>' : ''}
-    <label class="field">Type<select data-object-type></select></label>
-    <label class="field">Search<input type="search" data-object-search></label>
-    <p role="status" data-object-status>Loading…</p><ul data-object-results></ul></nav>
-    <article data-object-detail aria-label="Object details"></article></section>`;
-  const panel = databaseContent.firstElementChild;
-  const status = panel.querySelector('[data-object-status]');
-  let directoryEntry;
   try {
-    const directory = await loadObjectDirectory();
-    if (!panel.isConnected || currentRoute !== route) return;
-    directoryEntry = objectDirectoryRecords(directory, structures);
+    if (typeof selectFittingHull !== 'function') await loadFittingFeature();
+    if (currentRoute === route) selectFittingHull(ship);
   } catch (error) {
-    status.textContent = error.message;
-    return;
+    console.error('Fitting failed to open', error);
+    if (currentRoute === route) showDatabase('ship-fitting');
   }
-  const { records } = directoryEntry;
-  const faction = panel.querySelector('[data-object-faction]');
-  const type = panel.querySelector('[data-object-type]');
-  const search = panel.querySelector('[data-object-search]');
-  const list = panel.querySelector('[data-object-results]');
-  const detail = panel.querySelector('[data-object-detail]');
-  const supports3D = window.eveDesktop || location.protocol !== 'file:';
-  const previewIds = new Set(supports3D ? window.eveObjectPreviewIds : []);
-  const exampleIds = new Set(window.eveObjectExampleIds);
-  const options = (select, label, values) => {
-    select.replaceChildren(new Option(label, ''), ...[...new Set(values)].sort().map(value => new Option(value, value)));
-  };
-  if (faction) options(faction, 'All factions', records.map(record => record.faction));
-  options(type, 'All types', records.map(record => record.type));
-  if (faction) faction.value = saved.faction ?? '';
-  type.value = saved.type ?? '';
-  search.value = saved.search ?? '';
-  let matches = [];
-  let renderedResults = false;
-  let selectedId;
-  let selectedButton;
-  let previewPending = false;
-  let previewTimer;
-  const show = record => {
-    selectedButton?.setAttribute('aria-current', 'false');
-    selectedButton = record && list.querySelector(`[data-object-id="${record.id}"]`);
-    selectedButton?.setAttribute('aria-current', 'true');
-    if (record?.id === selectedId) return;
-    selectedId = record?.id;
-    state.selectedId = selectedId;
-    clearTimeout(previewTimer);
-    const replacingPendingPreview = previewPending;
-    previewPending = false;
-    closeShipModel();
-    if (!record) { detail.replaceChildren(); return; }
-    const canPreview = previewIds.has(record.id);
-    const previewLabel = canPreview ? (exampleIds.has(record.id) ? 'Representative 3D model' : 'Object-specific 3D model') : 'Artwork preview';
-    detail.innerHTML = `<h2>${escapeHtml(record.name)}</h2><p class="subhead">${escapeHtml([record.faction, record.type].filter(Boolean).join(' · '))}</p>
-      <p class="subhead" data-object-preview-kind>${previewLabel}</p>
-      <div class="object-viewer-art${canPreview ? ' object-viewer-interactive' : ''}">
-        ${canPreview ? '<span class="ship-model-status" role="status">Loading 3D view…</span>' : ''}
-        <p>Preview unavailable</p><img hidden alt="${escapeHtml(record.name)}">
-      </div>
-      <p class="object-viewer-description">${escapeHtml(record.description || 'No description available.')}</p>`;
-    const art = detail.querySelector('.object-viewer-art');
-    if (record.description === undefined) {
-      const description = detail.querySelector('.object-viewer-description');
-      void loadItemInfo(record.id).then(({ item }) => {
-        if (description.isConnected && item?.[4]) description.textContent = item[4];
-      }).catch(error => console.warn('Object description could not be loaded', error));
-    }
-    const showArtwork = () => {
-      art.querySelector('.ship-model-status')?.remove();
-      const kind = detail.querySelector('[data-object-preview-kind]');
-      kind.textContent = 'Artwork preview';
-      const image = art.querySelector('img');
-      image.addEventListener('load', () => { image.hidden = false; art.querySelector('p').hidden = true; }, { once: true });
-      image.addEventListener('error', () => {
-        image.addEventListener('error', () => { kind.textContent = 'Preview unavailable'; }, { once: true });
-        image.src = `https://images.evetech.net/types/${record.id}/icon?size=128`;
-      }, { once: true });
-      image.src = `https://images.evetech.net/types/${record.id}/render?size=512`;
-    };
-    if (canPreview) {
-      const openedAt = performance.now();
-      previewPending = true;
-      const openPreview = async () => {
-        if (!art.isConnected) return;
-        await showDefaultShipModel(art, { ...record, id: `object-${record.id}`,
-          objectPreview: structures ? 'structures' : 'celestials' }, openedAt);
-        if (!art.isConnected) return;
-        previewPending = false;
-        if (!art.querySelector('iframe:not([inert])')) showArtwork();
-      };
-      // Let a burst of selections settle before starting another WebGL frame.
-      if (replacingPendingPreview) previewTimer = setTimeout(openPreview, 60);
-      else void openPreview();
-    } else showArtwork();
-  };
-  const refresh = () => {
-    const query = search.value.trim().toLowerCase();
-    const selectedFaction = faction?.value;
-    const selectedType = type.value;
-    state.faction = selectedFaction;
-    state.type = selectedType;
-    state.search = search.value;
-    const fullDirectory = !selectedFaction && !selectedType && !query;
-    const nextMatches = fullDirectory ? records : records.filter(record => (!selectedFaction || record.faction === selectedFaction) &&
-      (!selectedType || record.type === selectedType) && (!query || record.searchName.includes(query)));
-    if (renderedResults && nextMatches.length === matches.length &&
-        nextMatches.every((record, index) => record === matches[index])) return;
-    matches = nextMatches;
-    renderedResults = true;
-    let group;
-    const markup = (fullDirectory ? directoryEntry.fullMarkup : null) ?? matches.map(record => {
-      const heading = [record.faction, record.type].filter(Boolean).join(' · ');
-      const label = group === heading ? '' : `<li class="object-viewer-group">${escapeHtml(heading)}</li>`;
-      group = heading;
-      return `${label}<li><button type="button" class="ship-reference" data-object-id="${record.id}" aria-current="false">${escapeHtml(record.name)}</button></li>`;
-    }).join('');
-    if (fullDirectory) directoryEntry.fullMarkup = markup;
-    list.innerHTML = markup;
-    status.textContent = matches.length ? `${matches.length} results` : 'No matches.';
-    const preferredId = selectedId ?? state.selectedId ?? (structures ? 35832 : 11);
-    show(matches.find(record => record.id === preferredId) ?? matches[0]);
-  };
-  list.addEventListener('click', event => {
-    const button = event.target.closest('[data-object-id]');
-    if (button) show(matches.find(record => record.id === Number(button.dataset.objectId)));
-  });
-  type.addEventListener('change', refresh);
-  faction?.addEventListener('change', refresh);
-  search.addEventListener('input', refresh);
-  refresh();
-  list.scrollTop = saved.scrollTop ?? 0;
 }
 
-function showDatabase(view, trackHistory = true, itemSelection, moduleTab, moduleSearch) {
-  databaseHub.dataset.view = view;
+function showDatabase(view, trackHistory = true, itemSelection, moduleTab, moduleSearch, cataloguePosition) {
   const title = {
     masteries: 'Mastery Database', 'skill-list': 'Skills', 'skill-training': 'Skill Training',
     'item-list': 'Item Database', 'blueprint-list': 'Blueprints', 'module-list': 'Modules', 'ship-tree': 'Ship Tree', 'ship-fitting': 'Fitting',
@@ -1059,6 +652,7 @@ function showDatabase(view, trackHistory = true, itemSelection, moduleTab, modul
   }[view] || '';
   const isInitialView = currentRoute === null;
   setRoute({ type: 'database', view, itemSelection, moduleTab, moduleSearch }, trackHistory);
+  databaseHub.dataset.view = view;
   document.getElementById('catalog-view').hidden = true;
   document.getElementById('page-view').hidden = true;
   if (view === 'home') {
@@ -1079,8 +673,7 @@ function showDatabase(view, trackHistory = true, itemSelection, moduleTab, modul
       </section>
     </div>`;
     const ticker = databaseContent.querySelector('.home-kill-ticker');
-    if (typeof renderLastHourKills === 'function') renderLastHourKills(ticker);
-    else ticker.querySelector('[role=status]').textContent = 'Kill data unavailable';
+    renderLastHourKills(ticker);
     const recentTitle = databaseContent.querySelector('.last-viewed-copy strong');
     if (recentTitle) lastViewedTitleObserver.observe(recentTitle.parentElement);
     databaseContent.querySelector('.last-viewed-image')?.addEventListener('error', event => {
@@ -1096,42 +689,112 @@ function showDatabase(view, trackHistory = true, itemSelection, moduleTab, modul
     const recentImage = databaseContent.querySelector('.last-viewed-image[data-ship-snapshot]');
     if (recentImage) void applyShipSnapshot(recentImage, recentImage.dataset.shipSnapshot);
   } else if (view === 'masteries') {
-    renderMasteryDatabase();
+    if (typeof renderMasteryDatabase === 'function') {
+      renderMasteryDatabase();
+    } else {
+      const route = currentRoute;
+      databaseContent.innerHTML = '<p class="subhead" role="status">Loading Masteries…</p>';
+      void loadMasteriesFeature().then(() => {
+        if (currentRoute === route) renderMasteryDatabase();
+      }).catch(error => {
+        console.error('Masteries failed to open', error);
+        if (currentRoute === route) renderFeatureError('Masteries', () => showDatabase(view, false));
+      });
+    }
   } else if (view === 'skill-list') {
-    renderSkillBrowser();
+    if (typeof renderSkillBrowser === 'function') {
+      renderSkillBrowser();
+    } else {
+      const route = currentRoute;
+      databaseContent.innerHTML = '<p class="subhead" role="status">Loading Skills…</p>';
+      void loadSkillsFeature().then(() => {
+        if (currentRoute !== route) return;
+        renderSkillBrowser();
+        if (document.activeElement === databaseHub) {
+          document.getElementById('skill-browser-title').focus({ preventScroll: true });
+        }
+      }).catch(error => {
+        console.error('Skills failed to open', error);
+        if (currentRoute === route) renderFeatureError(title, () => showDatabase(view, false));
+      });
+    }
   } else if (view === 'skill-training') {
-    renderSkillTraining();
+    if (trainingReady) {
+      renderSkillTraining();
+    } else {
+      const route = currentRoute;
+      databaseContent.innerHTML = '<p class="subhead" role="status">Loading Training…</p>';
+      void Promise.all([loadTrainingView(), loadTrainingPresets?.()]).then(() => {
+        trainingReady = true;
+        if (currentRoute !== route) return;
+        renderSkillTraining();
+        if (document.activeElement === databaseHub) {
+          databaseContent.querySelector('.planning-page').focus({ preventScroll: true });
+        }
+      }).catch(error => {
+        console.error('Training failed to open', error);
+        if (currentRoute === route) renderFeatureError(title, () => showDatabase(view, false));
+      });
+    }
   } else if (view === 'ship-fitting') {
-    renderShipFitting();
+    if (typeof renderShipFitting === 'function') {
+      renderShipFitting();
+    } else {
+      const route = currentRoute;
+      databaseContent.innerHTML = '<p class="subhead" role="status">Loading Fitting…</p>';
+      void loadFittingFeature().then(() => {
+        if (currentRoute === route) renderShipFitting();
+      }).catch(error => {
+        console.error('Fitting failed to open', error);
+        if (currentRoute === route) renderFeatureError('Fitting', () => showDatabase(view, false));
+      });
+    }
   } else if (view === 'ship-tree') {
-    renderShipTree();
+    if (shipTreeReady) {
+      renderShipTree();
+    } else {
+      const route = currentRoute;
+      databaseContent.innerHTML = '<p class="subhead" role="status">Loading Ship Tree…</p>';
+      void Promise.all(shipTreeLoaders.map(load => load())).then(() => {
+        shipTreeReady = true;
+        if (currentRoute === route) renderShipTree();
+      }).catch(error => {
+        console.error('Ship Tree failed to open', error);
+        if (currentRoute === route) renderFeatureError(title, () => showDatabase(view, false));
+      });
+    }
   } else if (view === 'combat-map') {
     const route = currentRoute;
-    const showCombatMapError = () => {
-      if (currentRoute !== route) return;
-      databaseContent.innerHTML = '<section class="combat-map"><h2>Combat Map</h2>' +
-        '<p role="status">Combat Map could not start.</p><button type="button" class="quiet-button">Retry</button></section>';
-      databaseContent.querySelector('button').addEventListener('click', () => showDatabase('combat-map', false, itemSelection));
-    };
+    if (typeof renderCombatMap !== 'function') {
+      databaseContent.innerHTML = '<p class="subhead" role="status">Loading Combat Map…</p>';
+    }
     const openCombatMap = async () => {
-      if (typeof renderCombatMap !== 'function') {
-        const loadScript = createCatalogueLoader('js/combat-map.js', () => {
-          if (typeof renderCombatMap !== 'function') throw new Error('Combat Map script did not initialize.');
-        }, 'Combat Map script could not load.');
-        await loadScript();
-      }
-      if (currentRoute === route) await renderCombatMap(databaseContent, itemSelection);
+      const hours = combatMapWindowHours(itemSelection);
+      const firstResponse = queryCombatActivity({ hours }).catch(() => ({ error: true }));
+      if (typeof renderCombatMap !== 'function') await loadCombatMapFeature();
+      if (currentRoute === route) await renderCombatMap(databaseContent, hours, firstResponse);
     };
     void openCombatMap().catch(error => {
       console.error('Combat Map failed to open', error);
-      showCombatMapError();
+      if (currentRoute === route) renderFeatureError('Combat Map', () => showDatabase(view, false, itemSelection));
     });
   } else if (view === 'celestial-viewer' || view === 'structure-viewer') {
-    void renderObjectViewer(view === 'structure-viewer');
+    const route = currentRoute;
+    databaseContent.innerHTML = `<p class="subhead" role="status">Loading ${title}…</p>`;
+    const loading = databaseContent.firstElementChild;
+    const directoryRequest = loadObjectDirectory();
+    void Promise.all([directoryRequest, loadObjectViewerFeature().then(() => {
+      if (currentRoute === route && loading.isConnected) {
+        return renderObjectViewer(databaseContent, view === 'structure-viewer', directoryRequest);
+      }
+    })]).catch(error => {
+      console.error(`${title} failed to open`, error);
+      if (currentRoute === route) renderFeatureError(title, () => showDatabase(view, false));
+    });
   } else if (view === 'module-list') {
-    renderModuleCatalogue(itemSelection, moduleTab, moduleSearch);
+    renderModuleCatalogue(itemSelection, moduleTab, moduleSearch, cataloguePosition);
   } else if (view === 'item-list' || view === 'blueprint-list') {
-    renderItemCatalogue(itemSelection, moduleTab, view === 'blueprint-list', moduleSearch);
+    renderItemCatalogue(itemSelection, moduleTab, view === 'blueprint-list', moduleSearch, cataloguePosition);
   } else {
     databaseContent.innerHTML = '<p class="subhead">No items have been added yet.</p>';
   }
@@ -1169,6 +832,16 @@ function handleDatabaseNavigation(event) {
     } else showDatabase(choice, true, button.hasAttribute('data-combat-hour') ? 1 : undefined);
   };
   if (choice === 'home' || (currentRoute?.view === 'home' && button.matches('.database-choice'))) {
+    if (choice === 'masteries' && typeof renderMasteryDatabase !== 'function') {
+      // Start the request during the Home transition. The view handles load errors.
+      void loadMasteriesFeature().catch(() => {});
+    }
+    if (choice === 'skill-list' && typeof renderSkillBrowser !== 'function') {
+      void loadSkillsFeature().catch(() => {});
+    }
+    if (choice === 'catalog' && typeof renderCatalog !== 'function') {
+      void loadShipsDirectoryFeature().catch(() => {});
+    }
     transitionHomeCards(open);
   } else {
     open();
@@ -1201,11 +874,6 @@ databaseHub.addEventListener('click', event => {
   const tier = event.target.closest('[data-mastery-tier]');
   if (tier) {
     selectMasteryTier(tier);
-    return;
-  }
-  const category = event.target.closest('[data-skill-category]')?.dataset.skillCategory;
-  if (category) {
-    selectSkillCategory(category);
     return;
   }
   handleDatabaseNavigation(event);
@@ -1244,6 +912,12 @@ function routeContent(route) {
 function captureRoutePosition(route) {
   const content = routeContent(route);
   const position = { x: window.scrollX, y: window.scrollY };
+  if (route.type === 'catalog' && typeof captureShipsDirectoryPosition === 'function') {
+    position.shipsDirectory = captureShipsDirectoryPosition();
+  }
+  if (['module-list', 'item-list', 'blueprint-list'].includes(route.view)) {
+    position.catalogue = captureCataloguePosition(content, position.x, position.y);
+  }
   if (!content) return position;
 
   const skillDetails = captureSkillDetails(content);
@@ -1262,16 +936,16 @@ function captureRoutePosition(route) {
       );
     }
   } else if (route.view === 'skill-list') {
-    position.skillCategory = selectedSkillCategory;
+    position.skillCategory = content.querySelector('[data-skill-category][aria-pressed="true"]')?.dataset.skillCategory;
     position.skillListScroll = content.querySelector('#skill-category-results')?.scrollTop;
-  } else if (route.view === 'ship-tree') {
+  } else if (route.view === 'ship-tree' && shipTreeReady) {
     position.shipTree = captureShipTreePosition();
   } else if (route.view === 'masteries') {
     position.masteryEntry = content.querySelector('[data-mastery-entry][aria-pressed="true"]')?.dataset.masteryEntry;
     position.masteryTier = content.querySelector('[data-mastery-tier][aria-pressed="true"]')?.dataset.masteryTier;
     position.masterySearch = content.querySelector('#mastery-search')?.value;
     position.masteryShip = content.querySelector('#mastery-ship-filter')?.value;
-    position.masteryMissingOnly = content.querySelector('[data-mastery-missing-only]')?.checked;
+    position.masteryMissingOnly = content.querySelector('#mastery-selection')?.dataset.showMissingSkills === 'true';
   }
   return position;
 }
@@ -1326,8 +1000,8 @@ function restoreRoutePosition(route, position) {
 
 function reopenRoute(route, position) {
   if (route.type === 'ship') openPage(route.id, false);
-  else if (route.type === 'catalog') showCatalog(false);
-  else if (route.type === 'database') showDatabase(route.view, false, route.itemSelection, route.moduleTab, route.moduleSearch);
+  else if (route.type === 'catalog') showCatalog(false, undefined, position.shipsDirectory);
+  else if (route.type === 'database') showDatabase(route.view, false, route.itemSelection, route.moduleTab, route.moduleSearch, position.catalogue);
   restoreRoutePosition(route, position);
 }
 
@@ -1343,7 +1017,7 @@ function refreshProfileSkillViews() {
     return;
   }
   if (route.view === 'ship-fitting') {
-    refreshFittingPilotResources?.();
+    if (typeof refreshFittingPilotResources === 'function') refreshFittingPilotResources();
     return;
   }
   if (['combat-map', 'structure-viewer', 'celestial-viewer'].includes(route.view)) return;
@@ -1362,13 +1036,12 @@ function rememberLastViewed(entry) {
 function setRoute(route, trackHistory = true) {
   const previousView = currentRoute?.view;
   if (previousView === 'home') lastViewedTitleObserver.disconnect();
-  if (previousView === 'ship-tree') stopShipTreeSnapshotLoading();
-  if (previousView === 'skill-training') stopTrainingQueueUpdates();
-  if ((previousView === 'home' || previousView === 'combat-map') && typeof stopCombatView === 'function') stopCombatView();
-  if (previousView === 'structure-viewer' || previousView === 'celestial-viewer') {
-    const state = objectViewerStates.get(previousView === 'structure-viewer');
-    const list = databaseContent.querySelector('[data-object-results]');
-    if (state && list?.firstElementChild) state.scrollTop = list.scrollTop;
+  if (previousView === 'ship-tree' && shipTreeReady) stopShipTreeSnapshotLoading();
+  if (previousView === 'skill-training' && trainingReady) stopTrainingQueueUpdates();
+  if (previousView === 'home' || previousView === 'combat-map') stopCombatView();
+  if ((previousView === 'structure-viewer' || previousView === 'celestial-viewer') &&
+      typeof rememberObjectViewerScroll === 'function') {
+    rememberObjectViewerScroll(databaseContent, previousView === 'structure-viewer');
   }
   if (trackHistory && currentRoute) {
     navigationHistory.push({ route: currentRoute, position: captureRoutePosition(currentRoute) });
@@ -1377,7 +1050,7 @@ function setRoute(route, trackHistory = true) {
   hideShipHoverTooltip();
   closeShipModel();
   if (previousView === 'ship-fitting') {
-    closeShipFittingView();
+    if (typeof closeShipFittingView === 'function') closeShipFittingView();
     if (route.type !== 'database') databaseContent.replaceChildren();
   }
   if (currentRoute?.type === 'ship' && route.type !== 'ship') shipPage.replaceChildren();
@@ -1489,19 +1162,36 @@ function shipArtEmblem(faction, { background = false } = {}) {
   return `<svg class="ship-art-emblem" data-faction="${name}" viewBox="${viewBox}"${alignment} aria-hidden="true"><image href="${localArtwork(`assets/factions/shiptree/${name}_bg.png`)}" width="1400" height="1600"/></svg>`;
 }
 
-function updateCatalogFilter(select, values) {
-  if (select.options.length === values.length + 1 &&
-      values.every((value, index) => select.options[index + 1].value === value)) return;
-  const current = select.value;
-  select.replaceChildren(select.options[0], ...values.map(value => new Option(value, value)));
-  select.value = values.includes(current) ? current : '';
-}
 const empireFactions = ['Amarr Empire', 'Caldari State', 'Gallente Federation', 'Minmatar Republic'];
 const pirateFactions = ['Angel Cartel', 'Blood Raiders', 'Deathless Circle', 'Guristas', "Mordu's Legion", "Sansha's Nation", 'Serpentis', 'Servant Sisters of EVE'];
-const otherCatalogFactions = ['CONCORD', 'EDENCOM', 'Society of Conscious Thought', 'Triglavian Collective', 'Upwell Consortium'];
-const catalogTabList = document.getElementById('catalog-faction-tabs');
-const catalogTabs = [...catalogTabList.querySelectorAll('[data-catalog-tab]')];
-let selectedCatalogTab = 'empire';
+const shipTreePirateFactions = new Set([
+  'Angel Cartel', 'Blood Raiders', 'Deathless Circle', 'Guristas', "Mordu's Legion",
+  "Sansha's Nation", 'Serpentis', 'Servant Sisters of EVE'
+]);
+
+function factionEmblemButton(faction, selected = false) {
+  const name = escapeHtml(faction);
+  const emblem = catalogFactionEmblem(faction) || `<span aria-hidden="true">${faction === 'All factions' ? 'All' : name[0]}</span>`;
+  return `<button type="button" class="ship-tree-faction-button" data-tree-faction="${name}"
+    data-faction-tooltip="${name}" aria-label="${name}" aria-pressed="${selected}">${emblem}</button>`;
+}
+
+function groupShipFactionFilters(factions) {
+  const isPirateFaction = faction => pirateFactions.includes(faction) || shipTreePirateFactions.has(faction);
+  const nonEmpireFactions = [...factions.keys()].filter(faction => !empireFactions.includes(faction)).sort();
+  return [
+    ['Main factions', empireFactions.filter(faction => factions.has(faction))],
+    ['Pirate factions', nonEmpireFactions.filter(isPirateFaction)],
+    ['Other factions', nonEmpireFactions.filter(faction => !isPirateFaction(faction))]
+  ].filter(([, names]) => names.length);
+}
+
+function renderShipFactionFilterGroups(groups, selected) {
+  return groups.map(([label, names]) => `<div class="ship-tree-faction-group" role="group" aria-label="${label}">
+    ${names.map(faction => factionEmblemButton(faction, faction === selected)).join('')}
+  </div>`).join('');
+}
+
 const shipClassOrder = ['Capsule', 'Corvette', 'Frigate', 'Destroyer', 'Cruiser', 'Battlecruiser', 'Battleship', 'Hauler', 'Mining Barge', 'Exhumer', 'Industrial', 'Carrier', 'Dreadnought', 'Titan'];
 function compareShipClasses(a, b) {
   const ai = shipClassOrder.indexOf(a);
@@ -1512,148 +1202,6 @@ function compareShipClasses(a, b) {
   return ai - bi;
 }
 
-const catalogFrigateOrder = new Map([
-  '', 'Navy Frigates', 'Interceptors', 'Assault Frigates', 'Covert Ops',
-  'Electronic Attack Ships', 'Logistics Frigates', 'Stealth Bombers'
-].map((name, index) => [name, index]));
-
-function catalogShipFamily(ship) {
-  return catalogGroupRecords.get(ship.typeId ?? eveShipTypeIds.get(ship.id))?.class || ship.class || 'Uncategorized';
-}
-
-function catalogShipSubgroup(ship) {
-  const family = catalogShipFamily(ship);
-  const hull = shipHullLabel(ship, family);
-  if (hull === family) return '';
-  return hull.endsWith(' Ops') ? hull : `${hull}s`;
-}
-
-function catalogTabForFaction(faction) {
-  if (empireFactions.includes(faction)) return 'empire';
-  if (pirateFactions.includes(faction)) return 'pirate';
-  return 'other';
-}
-
-let catalogIndex;
-let renderedCatalog;
-function buildCatalogIndex() {
-  const entries = ships.filter(ship => !ship.isCatalogHidden).map(ship => ({
-    ship,
-    classes: [catalogShipFamily(ship), shipHullClass(ship), shipHullLabel(ship)],
-    searchText: Object.values(ship).join(' ').toLowerCase()
-  }));
-  return {
-    entries,
-    factions: [...new Set(entries.map(({ ship }) => ship.faction).filter(Boolean))].sort(),
-    classes: [...new Set(entries.flatMap(entry => entry.classes))].sort(compareShipClasses)
-  };
-}
-
-function renderCatalog(revealMatches = false, filters) {
-  if (filters) document.getElementById('search').value = '';
-  const search = document.getElementById('search').value.trim().toLowerCase();
-  const factionFilter = document.getElementById('faction-filter');
-  const classFilter = document.getElementById('class-filter');
-  catalogIndex ??= buildCatalogIndex();
-  const { entries } = catalogIndex;
-  updateCatalogFilter(factionFilter, catalogIndex.factions);
-  updateCatalogFilter(classFilter, catalogIndex.classes);
-  if (filters) {
-    factionFilter.value = filters.faction;
-    classFilter.value = filters.shipClass;
-  }
-  const faction = factionFilter.value;
-  const shipClass = classFilter.value;
-  const filtered = entries.filter(({ ship, classes, searchText }) =>
-    (!faction || ship.faction === faction) &&
-    (!shipClass || classes.includes(shipClass)) &&
-    (!search || searchText.includes(search))
-  ).map(({ ship }) => ship);
-  const shipsByTab = Map.groupBy(filtered, ship => catalogTabForFaction(ship.faction));
-  if (faction) selectedCatalogTab = catalogTabForFaction(faction);
-  else if (revealMatches && !shipsByTab.has(selectedCatalogTab)) {
-    selectedCatalogTab = catalogTabs.find(tab => shipsByTab.has(tab.dataset.catalogTab))?.dataset.catalogTab ?? selectedCatalogTab;
-  }
-  const visibleShips = shipsByTab.get(selectedCatalogTab) ?? [];
-  let factions = faction ? [faction] : { empire: empireFactions, pirate: pirateFactions }[selectedCatalogTab];
-  if (!factions) {
-    const additional = [...new Set(visibleShips.map(ship => ship.faction).filter(name => name && !otherCatalogFactions.includes(name)))].sort();
-    if (visibleShips.some(ship => !ship.faction)) additional.push('Unassigned');
-    factions = [...otherCatalogFactions, ...additional];
-  }
-  if (revealMatches && !filters && renderedCatalog?.tab === selectedCatalogTab &&
-      factions.length === renderedCatalog.factions.length &&
-      factions.every((name, index) => name === renderedCatalog.factions[index]) &&
-      visibleShips.length === renderedCatalog.ships.length &&
-      visibleShips.every((ship, index) => ship === renderedCatalog.ships[index])) return;
-  renderedCatalog = { tab: selectedCatalogTab, factions, ships: visibleShips };
-  document.getElementById('ship-count').textContent = `${entries.length} ${entries.length === 1 ? 'ship' : 'ships'}`;
-  function renderShipTable(factions, tableShips) {
-    const factionHeaders = factions.map(name =>
-      `<div class="directory-faction-heading" tabindex="0" data-faction-tooltip="${escapeHtml(name)}" aria-label="${escapeHtml(name)}">${catalogFactionEmblem(name) || `<span aria-hidden="true">${escapeHtml(name.slice(0, 1))}</span>`}</div>`
-    ).join('');
-    const classLabels = { Corvette: 'Corvettes', Frigate: 'Frigates', Destroyer: 'Destroyers', Cruiser: 'Cruisers', Battlecruiser: 'Battlecruisers', Battleship: 'Battleships', Shuttle: 'Shuttles' };
-    const shipsByClass = Map.groupBy(tableShips, catalogShipFamily);
-    const tableClasses = [...shipsByClass.keys()].sort(compareShipClasses);
-    const classRows = tableClasses.map(shipClass => {
-      const shipsBySubgroup = Map.groupBy(shipsByClass.get(shipClass), catalogShipSubgroup);
-      const subgroups = [...shipsBySubgroup.keys()];
-      if (shipClass === 'Frigate') {
-        subgroups.sort((a, b) =>
-          (catalogFrigateOrder.get(a) ?? catalogFrigateOrder.size) - (catalogFrigateOrder.get(b) ?? catalogFrigateOrder.size)
-        );
-      }
-      const subgroupRows = subgroups.map(subgroup => {
-        const shipsByFaction = Map.groupBy(shipsBySubgroup.get(subgroup), ship => ship.faction || 'Unassigned');
-        const factionColumns = factions.map(factionName => {
-          const entries = shipsByFaction.get(factionName) || [];
-          entries.sort((a, b) => a.name.localeCompare(b.name));
-          const shipsMarkup = entries.map(ship => {
-            const id = escapeHtml(ship.id);
-            const name = escapeHtml(ship.name);
-            const initials = escapeHtml(ship.name.trim().split(/\s+/).slice(0, 3).map(word => word.charAt(0)).join(''));
-            const snapshot = shipPreviewIds.has(ship.id) ? shipSnapshotPath(ship.id) : '';
-            const icon = snapshot || ship.catalogIcon;
-            const fallback = snapshot ? ` data-catalog-fallback="${escapeHtml(ship.catalogIcon || '')}" data-catalog-initials="${initials}"` : '';
-            const emblem = icon ? `<img class="directory-ship-icon" src="${escapeHtml(icon)}"${fallback} loading="lazy" alt="">` : initials;
-            return `<li class="directory-ship-entry${ship.isPlaceholder ? ' is-placeholder' : ''}">
-              <button type="button" class="directory-ship-link" data-open="${id}" aria-label="${name}"><span class="directory-ship-icon-frame" aria-hidden="true">${emblem}</span></button>
-            </li>`;
-          }).join('');
-          return `<div class="directory-class-faction"><ul class="directory-ship-grid">${shipsMarkup}</ul></div>`;
-        }).join('');
-        const heading = subgroup ? `<h5 class="directory-subgroup-title">${escapeHtml(subgroup)}</h5>` : '';
-        return `<div class="directory-subgroup-row">${heading}<div class="directory-class-factions">${factionColumns}</div></div>`;
-      }).join('');
-      const classSlug = shipClass.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-      return `<section class="directory-class-row class-${escapeHtml(classSlug)}"><h4 class="directory-class-row-title">${escapeHtml(classLabels[shipClass] || shipClass)}</h4>${subgroupRows}</section>`;
-    }).join('');
-    return `<section class="directory-table">
-      <div class="directory-table-frame"><div class="directory-table-layout">
-        <div class="directory-faction-headings">${factionHeaders}</div>${classRows}
-      </div></div>
-    </section>`;
-  }
-  for (const tab of catalogTabs) {
-    const selected = tab.dataset.catalogTab === selectedCatalogTab;
-    tab.setAttribute('aria-selected', String(selected));
-    tab.tabIndex = selected ? 0 : -1;
-    const panel = document.getElementById(tab.getAttribute('aria-controls'));
-    panel.hidden = !selected;
-    if (selected) {
-      panel.innerHTML = visibleShips.length ? renderShipTable(factions, visibleShips) : '';
-      panel.append(empty);
-    } else {
-      panel.replaceChildren();
-    }
-  }
-  empty.hidden = visibleShips.length > 0;
-  if (visibleShips.length === 0 && entries.length > 0) {
-    empty.querySelector('h3').textContent = 'No ships found'; empty.querySelector('p').textContent = 'Try another search or choose a different faction.';
-  } else {
-    empty.querySelector('h3').textContent = 'No ship records available'; empty.querySelector('p').textContent = 'No bundled ship records could be loaded.';
-  }
-}
 function shipBonusGroups(page) {
   return page?.bonusGroups || [[page?.bonusHeading || 'Ship Bonuses', page?.bonuses || []]];
 }
@@ -1727,16 +1275,15 @@ function renderShipPrice(price, label = price?.label || 'Estimated Price') {
 function updateShipMarketPriceDisplay(state, updatedAt) {
   const status = document.getElementById('market-price-status');
   status.dataset.state = state;
-  document.getElementById('market-price-status-text').textContent = {
-    current: 'ESI Prices',
-    cached: 'Cached ESI Prices',
-    unavailable: 'ESI Prices Unavailable',
-    offline: 'ESI Prices Offline'
-  }[state];
   const timestamp = document.getElementById('market-price-updated');
   const date = new Date(updatedAt);
   timestamp.hidden = updatedAt == null || !Number.isFinite(date.getTime());
-  status.tabIndex = timestamp.hidden ? -1 : 0;
+  document.getElementById('market-price-status-text').textContent = {
+    current: 'Current',
+    cached: 'Cached',
+    unavailable: 'Unavailable',
+    offline: timestamp.hidden ? 'Offline' : 'Offline · cached'
+  }[state];
   if (!timestamp.hidden) {
     timestamp.dateTime = date.toISOString();
     timestamp.textContent = `Updated ${formatMarketTimestamp(date)}`;
@@ -1745,7 +1292,7 @@ function updateShipMarketPriceDisplay(state, updatedAt) {
     const ship = shipsById.get(item.dataset.shipMarketPrice);
     if (ship) item.innerHTML = renderShipPrice(getShipMarketPrice(ship), item.dataset.priceLabel);
   }
-  if (currentRoute?.view === 'ship-fitting') refreshFittingPilotResources?.();
+  if (currentRoute?.view === 'ship-fitting' && typeof refreshFittingPilotResources === 'function') refreshFittingPilotResources();
   for (const estimate of document.querySelectorAll('[data-manufacturing-cost]')) {
     refreshManufacturingEstimate(estimate);
   }
@@ -2547,10 +2094,30 @@ document.addEventListener('click', event => {
   if (source) skillDetailsStack.scrollTop = skillDetailsStack.clientHeight - skillDetailsStack.scrollHeight;
 });
 
-function showCatalog(trackHistory = true, filters) {
+function showCatalog(trackHistory = true, filters, position) {
   setRoute({ type: 'catalog' }, trackHistory);
   document.getElementById('page-view').hidden = true; document.getElementById('catalog-view').hidden = false;
-  document.title = 'EVE Database — Ship Database'; window.scrollTo(0, 0); renderCatalog(Boolean(filters), filters);
+  document.title = 'EVE Database — Ship Database';
+  window.scrollTo(0, 0);
+  const status = document.getElementById('ship-catalog-status');
+  if (typeof renderCatalog === 'function') {
+    status.hidden = true;
+    renderCatalog(Boolean(filters), filters, position);
+    return;
+  }
+  const route = currentRoute;
+  status.hidden = false;
+  status.textContent = 'Loading Ships…';
+  void loadShipsDirectoryFeature().then(() => {
+    if (currentRoute !== route) return;
+    status.hidden = true;
+    renderCatalog(Boolean(filters), filters, position);
+  }).catch(error => {
+    console.error('Ships directory failed to open', error);
+    if (currentRoute !== route) return;
+    status.innerHTML = 'Ships could not start. <button type="button" class="quiet-button">Retry</button>';
+    status.querySelector('button').addEventListener('click', () => showCatalog(false, filters));
+  });
 }
 
 function visibleShipQuickStats(ship) {
@@ -2566,21 +2133,6 @@ function visibleShipQuickStats(ship) {
 }
 
 document.getElementById('back-button').addEventListener('click', navigateBack);
-list.addEventListener('error', event => {
-  const image = event.target;
-  if (!image.matches?.('.directory-ship-icon[data-catalog-fallback]')) return;
-  const fallback = image.dataset.catalogFallback;
-  if (fallback) {
-    image.removeAttribute('data-catalog-fallback');
-    image.src = fallback;
-  } else {
-    image.replaceWith(image.dataset.catalogInitials);
-  }
-}, true);
-list.addEventListener('click', event => {
-  const openId = event.target.closest('[data-open]')?.dataset.open;
-  if (openId) openPage(openId);
-});
 function selectSkillTab(skillTab) {
   const view = skillTab.closest('.skills-tab-view');
   const selectedKey = skillTab.dataset.skillTab;
@@ -2795,52 +2347,130 @@ function navigateInformationTabs(event) {
 shipPage.addEventListener('keydown', event => {
   if (event.target.matches('[data-ship-tab]')) navigateInformationTabs(event);
 });
-catalogTabList.addEventListener('click', event => {
-  const tab = event.target.closest('[data-catalog-tab]');
-  if (!tab || tab.dataset.catalogTab === selectedCatalogTab) return;
-  selectedCatalogTab = tab.dataset.catalogTab;
-  const factionFilter = document.getElementById('faction-filter');
-  if (factionFilter.value && catalogTabForFaction(factionFilter.value) !== selectedCatalogTab) factionFilter.value = '';
-  hideShipHoverTooltip();
-  renderCatalog();
-});
-catalogTabList.addEventListener('keydown', event => {
-  const index = catalogTabs.indexOf(event.target);
-  if (index < 0) return;
-  const next = {
-    ArrowLeft: (index + catalogTabs.length - 1) % catalogTabs.length,
-    ArrowRight: (index + 1) % catalogTabs.length,
-    Home: 0,
-    End: catalogTabs.length - 1
-  }[event.key];
-  if (next === undefined) return;
-  event.preventDefault();
-  catalogTabs[next].focus();
-  catalogTabs[next].click();
-});
-document.getElementById('search').addEventListener('input', () => renderCatalog(true));
-document.getElementById('faction-filter').addEventListener('change', () => renderCatalog(true));
-document.getElementById('class-filter').addEventListener('change', () => renderCatalog(true));
 let activePageId = null;
 showDatabase('home', false);
 warmShipPreviewEngine(databaseHub);
 startCharacterProfiles();
-const desktopSettings = document.getElementById('desktop-app-settings');
-if (window.eveDesktop?.getVersion) {
-  void window.eveDesktop.getVersion().then(version => {
+const updateSettings = document.getElementById('app-update-settings');
+const localBrowserSettings = location.origin === 'http://127.0.0.1:47654' ? {
+  getVersion: () => requestBrowserSetting('app-version'),
+  checkForUpdates: () => window.open('https://github.com/DavidKDean/eve-database/releases/latest', '_blank', 'noopener,noreferrer'),
+  openModelPacks: () => requestBrowserSetting('open-model-packs'),
+  modelPacksLocation: () => requestBrowserSetting('model-packs-location'),
+  moveModelPacks: () => requestLocalBrowserApi('move-model-packs'),
+  installModelPacks: () => requestBrowserSetting('install-model-packs'),
+  modelPacksProgress: () => requestBrowserSetting('model-packs-progress')
+} : undefined;
+const appSettingsActions = window.eveDesktop ?? localBrowserSettings;
+async function requestBrowserSetting(action) {
+  const result = await requestLocalBrowserApi(action);
+  if (result.error) throw new Error(result.error);
+  return result.data;
+}
+const loadAppVersion = appSettingsActions?.getVersion;
+if (appSettingsActions?.modelPacksLocation && appSettingsActions?.moveModelPacks) {
+  const settings = document.getElementById('model-packs-settings');
+  const label = document.getElementById('model-packs-location');
+  const button = document.getElementById('move-model-packs');
+  const install = document.getElementById('install-model-packs');
+  const progress = document.getElementById('model-packs-progress');
+  const status = document.getElementById('model-packs-install-status');
+  const transfer = document.getElementById('model-packs-transfer');
+  void appSettingsActions.modelPacksLocation().then(directory => {
+    label.textContent = directory;
+    settings.hidden = false;
+  }).catch(() => {});
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    install.disabled = true;
+    button.textContent = 'Moving model packs…';
+    try {
+      const result = await appSettingsActions.moveModelPacks();
+      if (result.error) showToast(result.error);
+      else if (result.data) {
+        label.textContent = result.data;
+        showToast('Model packs moved.');
+      }
+    } catch {
+      showToast('Could not move the model packs.');
+    } finally {
+      button.textContent = 'Move model packs';
+      button.disabled = install.disabled = false;
+    }
+  });
+  if (appSettingsActions.installModelPacks && appSettingsActions.modelPacksProgress) {
+    function formatPackBytes(bytes) {
+      if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(2)} GB`;
+      if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(1)} MB`;
+      return `${Math.floor(bytes / 1000)} KB`;
+    }
+
+    function showPackProgress(result) {
+      if (!result) return;
+      install.hidden = false;
+      install.disabled = button.disabled = Boolean(result.running);
+      progress.hidden = !result.running;
+      status.hidden = result.phase === 'idle';
+      transfer.hidden = !result.running;
+      if (result.running) {
+        progress.value = Math.floor(result.bytes * 100 / result.totalBytes);
+        const phase = {
+          checking: 'Checking installed packs',
+          downloading: 'Downloading',
+          extracting: 'Verifying and extracting'
+        }[result.phase];
+        const message = result.pack ? `${phase} · Pack ${result.pack} of ${result.packs}` : phase;
+        if (status.textContent !== message) status.textContent = message;
+        const details = [`${progress.value}% · ${formatPackBytes(result.bytes)} of ${formatPackBytes(result.totalBytes)}`];
+        if (result.phase === 'downloading' && result.bytesPerSecond > 0) {
+          const minutes = Math.ceil((result.totalBytes - result.bytes) / result.bytesPerSecond / 60);
+          details.push(`${formatPackBytes(result.bytesPerSecond)}/s`);
+          if (minutes > 0) {
+            const time = minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`;
+            details.push(`About ${time} of downloading left`);
+          }
+        }
+        transfer.textContent = details.join(' · ');
+        setTimeout(() => void refreshPackProgress(), 800);
+      } else {
+        status.textContent = result.error ?? (result.phase === 'installed' ? 'Model packs installed.' : '');
+      }
+    }
+    async function refreshPackProgress() {
+      try {
+        showPackProgress(await appSettingsActions.modelPacksProgress());
+      } catch {
+        if (install.disabled) setTimeout(() => void refreshPackProgress(), 2000);
+      }
+    }
+    void refreshPackProgress();
+    install.addEventListener('click', async () => {
+      install.disabled = button.disabled = true;
+      try {
+        showPackProgress(await appSettingsActions.installModelPacks());
+      } catch {
+        install.disabled = button.disabled = false;
+        showToast('Could not start the model pack installation.');
+      }
+    });
+  }
+}
+if (loadAppVersion) {
+  void loadAppVersion().then(version => {
     if (!version) return;
     const label = document.getElementById('app-version');
     label.textContent = `Version ${version}`;
-    label.hidden = false;
+    updateSettings.hidden = label.hidden = false;
   }).catch(error => console.warn('Could not load app version', error));
 }
 for (const [id, action] of [
-  ['check-app-updates', window.eveDesktop?.checkForUpdates],
-  ['open-model-packs', window.eveDesktop?.openModelPacks]
+  ['check-app-updates', appSettingsActions?.checkForUpdates],
+  ['open-model-packs', appSettingsActions?.openModelPacks]
 ]) {
   if (!action) continue;
   const button = document.getElementById(id);
-  desktopSettings.hidden = button.hidden = false;
+  button.hidden = false;
+  if (id === 'check-app-updates') updateSettings.hidden = false;
   button.addEventListener('click', async () => {
     button.disabled = true;
     try {

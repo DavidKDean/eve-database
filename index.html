@@ -8,7 +8,7 @@
   <title>EVE Database</title>
   <script src="js/ship-preview-preload.js" async></script>
   <link rel="icon" href="assets/branding/app_icon_ed.ico" type="image/x-icon">
-  <link rel="stylesheet" href="css/styles.css?v=page-top-alignment">
+  <link rel="stylesheet" href="css/styles.css?v=home-card-transition">
   <script src="data/local-artwork.js?v=uniform-webp" defer></script>
   <script src="data/skill_certificates.js" defer></script>
   <script src="data/ship_helpers.js" defer></script>
@@ -29,25 +29,23 @@
   <script src="data/ship_type_ids.js" defer></script>
   <script src="data/ship-long-axes.js" defer></script>
   <script src="data/ship-data.js?v=client-skill-order" defer></script>
-  <script src="data/ship-tree-layout.js" defer></script>
-  <script src="data/ship-tree-group-details.js" defer></script>
+  <script src="data/ship-hull-labels.js" defer></script>
   <script src="data/ship-quotes.js" defer></script>
   <script src="data/celestial-viewer.js" defer></script>
   <script src="data/catalog-icons.js" defer></script>
   <script src="data/planning-data.js?v=20261217T111834Z" defer></script>
   <script src="data/module-categories.js?v=20261217T111834Z" defer></script>
   <script src="data/fitting-module-icons.js" defer></script>
-  <script src="js/market-prices.js?v=jita-breakdown" defer></script>
-  <script src="js/ship-tree.js?v=viewport-snapshots" defer></script>
-  <script src="js/character-profiles.js?v=training-queue-confirmation" defer></script>
-  <script src="js/skill-training.js?v=verified-core-plan-targets" defer></script>
-  <script src="js/catalogue.js?v=bundled-blueprint-icons" defer></script>
-  <script src="js/ship-fitting.js?v=shared-local-catalogue-icons" defer></script>
   <script src="data/ship-preview-catalogue.js" defer></script>
-  <script src="js/ship-model.js?v=killmail-initial-render-buffer" defer></script>
   <script src="data/ship-skins.js" defer></script>
-  <script src="js/combat-map.js?v=combat-coverage-tooltip" defer></script>
-  <script src="js/renderer.js?v=desktop-settings-version" defer></script>
+  <script src="js/market-prices.js?v=jita-breakdown" defer></script>
+  <script src="js/character-profiles.js?v=local-browser-api" defer></script>
+  <script src="js/training-plans.js" defer></script>
+  <script src="js/fitting-shared.js" defer></script>
+  <script src="js/catalogue.js?v=bundled-blueprint-icons" defer></script>
+  <script src="js/ship-model.js?v=latest-preview-timing" defer></script>
+  <script src="js/combat-feed.js" defer></script>
+  <script src="js/renderer.js?v=local-browser-api" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -68,6 +66,7 @@
     </main>
 
     <main id="catalog-view" aria-label="Ship Catalog" hidden>
+      <p id="ship-catalog-status" class="subhead" role="status" hidden></p>
       <section class="toolbar" aria-label="Catalog tools">
         <label class="search-wrap"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Search your ships…" autocomplete="off"></label>
         <label class="filter-wrap"><span class="sr-only">Filter by faction</span><select id="faction-filter"><option value="">All factions</option></select></label>
@@ -133,19 +132,31 @@
       <div id="character-profile-summary"></div>
     </div>
     <p id="character-profile-status" class="subhead" role="status"></p>
-    <section id="desktop-app-settings" class="profile-section" hidden>
-      <h3>App settings</h3>
-      <div class="profile-actions">
-        <button id="check-app-updates" class="quiet-button" type="button" hidden>Check for updates</button>
-        <span id="app-version" class="subhead" hidden></span>
-        <button id="open-model-packs" class="quiet-button" type="button" hidden>Open 3D model packs folder</button>
+    <section class="profile-section">
+      <div class="app-settings-heading">
+        <h3>App settings</h3>
+        <div id="market-price-status" class="market-price-status">
+          <span>Market prices</span>
+          <span id="market-price-status-text" role="status">Checking…</span>
+          <time id="market-price-updated" hidden></time>
+        </div>
+      </div>
+      <div id="model-packs-settings" hidden>
+        <h4>Model packs location</h4>
+        <p id="model-packs-location" class="subhead" role="status"></p>
+        <div class="profile-actions">
+          <button id="install-model-packs" class="quiet-button" type="button" hidden>Install model packs</button>
+          <button id="move-model-packs" class="quiet-button" type="button">Move model packs</button>
+          <button id="open-model-packs" class="quiet-button" type="button" hidden>Open model packs folder</button>
+        </div>
+        <progress id="model-packs-progress" aria-label="Model packs download progress" max="100" hidden></progress>
+        <p id="model-packs-install-status" class="subhead" role="status" hidden></p>
+        <p id="model-packs-transfer" class="subhead" hidden></p>
       </div>
     </section>
-    <div class="profile-market-status">
-      <span id="market-price-status" class="footer-status market-price-status" aria-describedby="market-price-updated">
-        <span id="market-price-status-text" role="status">Checking ESI prices…</span>
-        <time class="market-price-time" id="market-price-updated" role="tooltip" hidden></time>
-      </span>
+    <div id="app-update-settings" class="app-settings-row" hidden>
+      <button id="check-app-updates" class="quiet-button" type="button" hidden>Check for updates</button>
+      <span id="app-version" class="subhead" hidden></span>
     </div>
   </dialog>
   <dialog id="character-lookup-dialog" class="profile-dialog" aria-labelledby="character-lookup-title">

@@ -409,14 +409,19 @@ function createCombatMapService(directory, fetchSource, clock = Date.now, resolv
     }
     const entries = [recent, ...archiveDays.map(({ entry }) => entry)];
     const live = hours === 1 && request.live === true ? getLive() : null;
+    const ticker = Boolean(live && request.ticker === true);
     const loading = entries.some(entry => entry.pending) || Boolean(live?.pending);
     const version = JSON.stringify([hours, midnight, Math.floor(now / 60_000),
       ...entries.map(entry => [entry.data?.fetchedAt, Boolean(entry.pending), Boolean(entry.error)]),
-      ...(live ? [[live.revision, live.fetchedAt, Boolean(live.error)]] : [])]);
+      ...(live ? [[live.revision, ticker ? Boolean(live.fetchedAt) : live.fetchedAt, Boolean(live.error), ticker]] : [])]);
     if (revision === version) return { revision: version, unchanged: true, loading };
 
     const sources = live ? [{ data: { kills: live.kills.values() } }, ...entries] : entries;
     const result = summarizeCombatActivity(now, oldest, recent, archiveDays, sources);
+    if (ticker) {
+      result.killCount = result.kills.length;
+      result.kills = result.kills.slice(0, 15);
+    }
     return { revision: version, loading, ...result, ...(live && {
       liveUnavailable: Boolean(live.error), fetchedAt: Math.max(result.fetchedAt ?? 0, live.fetchedAt ?? 0) || null
     }) };

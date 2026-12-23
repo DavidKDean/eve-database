@@ -1,9 +1,8 @@
 const { app, dialog, shell } = require('electron');
 const { existsSync } = require('node:fs');
-const { mkdir } = require('node:fs/promises');
 const path = require('node:path');
 
-function createAppSettings(modelPackDirectory) {
+function createAppSettings(modelPacks) {
   let busy = false;
   let failure;
   let updater;
@@ -66,7 +65,7 @@ function createAppSettings(modelPackDirectory) {
 
   async function openModelPacks() {
     try {
-      await mkdir(modelPackDirectory, { recursive: true });
+      const modelPackDirectory = await modelPacks.openDirectory();
       const error = await shell.openPath(modelPackDirectory);
       if (error) throw new Error(error);
     } catch (error) {
@@ -74,7 +73,24 @@ function createAppSettings(modelPackDirectory) {
     }
   }
 
-  return { checkForUpdates, openModelPacks };
+  async function moveModelPacks(window) {
+    try {
+      const options = {
+        title: 'Choose a new location for model packs',
+        buttonLabel: 'Move model packs',
+        defaultPath: path.dirname(await modelPacks.directory()),
+        properties: ['openDirectory', 'createDirectory']
+      };
+      const result = await (window ? dialog.showOpenDialog(window, options) : dialog.showOpenDialog(options));
+      return { data: result.canceled ? null : await modelPacks.move(result.filePaths[0]) };
+    } catch (error) {
+      if (error.code === 'EEXIST') return { error: 'The destination already has an EVE Database Model Packs folder.' };
+      if (error.code === 'ENOSPC') return { error: 'There is not enough space on the destination drive. Your existing packs are still in place.' };
+      return { error: error.message };
+    }
+  }
+
+  return { checkForUpdates, openModelPacks, moveModelPacks, modelPacksLocation: modelPacks.directory };
 }
 
 module.exports = { createAppSettings };

@@ -5,6 +5,10 @@ if (process.isMainFrame && location.protocol === 'file:') {
     getVersion: () => ipcRenderer.invoke('app-settings:version'),
     checkForUpdates: process.platform === 'win32' ? () => ipcRenderer.invoke('app-settings:check-updates') : undefined,
     openModelPacks: () => ipcRenderer.invoke('app-settings:open-model-packs'),
+    modelPacksLocation: () => ipcRenderer.invoke('app-settings:model-packs-location'),
+    moveModelPacks: () => ipcRenderer.invoke('app-settings:move-model-packs'),
+    installModelPacks: () => ipcRenderer.invoke('app-settings:install-model-packs'),
+    modelPacksProgress: () => ipcRenderer.invoke('app-settings:model-packs-progress'),
     startShipPreviewLoad: () => ipcRenderer.invoke('ship-preview:start'),
     saveShipSnapshot: request => ipcRenderer.invoke('ship-snapshot:save', request),
     finishShipPreviewLoad: id => ipcRenderer.send('ship-preview:loaded', id)

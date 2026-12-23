@@ -23,7 +23,7 @@ for (const shard of dogmaShards) {
 }
 for (const file of ['data/ship-data.js', 'data/module-details.js',
   'data/fitting-items.js', 'data/fitting-cargo-items.js', 'data/fitting-resource-effects.js', 'data/fitting-implant-effects.js',
-  'data/planning-data.js', 'js/skill-training.js', 'js/fitting-calculations.js']) {
+  'data/planning-data.js', 'js/training-plans.js', 'js/fitting-calculations.js']) {
   vm.runInContext(read(file), context, { filename: file });
 }
 if (typeof context.eveFittingCargoPayload === 'string') {

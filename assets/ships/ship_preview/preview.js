@@ -1,10 +1,49 @@
 const preparedHullShaders = new Map();
 const pendingHullShaders = new Map();
+const previewLifetime = new AbortController();
 let preparedHullShaderManifest;
 let updateIdleShipPose;
 
+// Authored per-hull settings live in ships.json. Keep code-level preview exceptions here.
+const shipPreviewRules = {
+  avalanche: {
+    particleShader: 'graphics/effect.dx11/managed/space/specialfx/particles/motionvector.sm_hi',
+    isBrowserMabebu(dna) {
+      return !previewParams.has('desktop') && dna.startsWith('uwfr01_t1:mabebu_upwell:');
+    },
+    sharesSilhouette(shipId, circular, defaultDna, previousDna, nextDna) {
+      // The default hull and Mabebu have the same measured silhouette.
+      return shipId === 'avalanche' && !circular && (
+        (previousDna === defaultDna && this.isBrowserMabebu(nextDna)) ||
+        (nextDna === defaultDna && this.isBrowserMabebu(previousDna))
+      );
+    },
+    skipInitialEffectDelay(shipId, fitting) {
+      return shipId === 'avalanche' && fitting && !previewParams.has('desktop');
+    }
+  },
+  upwellIndustrial: {
+    dna: /^uwi01_t(?:1|2a|2b):upwell-ship:generic$/,
+    // Metallic lapis trim responds differently to preview lighting than the matte plates.
+    colorScales: {
+      Mtl2DiffuseColor: [1.90, 2.18, 2.53],
+      Mtl2FresnelColor: [1.11, 1.22, 1.36],
+      Mtl3DiffuseColor: [1.04, 1.11, 1.17],
+      Mtl3FresnelColor: [1.04, 1.11, 1.17],
+      Mtl4DiffuseColor: [1.25, 1.43, 1.59],
+      Mtl4FresnelColor: [1.22, 1.34, 1.46]
+    }
+  },
+  tetrimonPng: {
+    authored: 'res:/texture/projection/skinr_texture_assets_published/cosm_gradient_04_2k.png',
+    packaged: 'res:/texture/projection/cosm_gradient_04_2k.dds'
+  }
+};
+
 async function fetchShipHull(scene, dnaHandler, { dna, shaders = [], textureVariants, decalTextures, decalTexturesByName, inheritDecalSurfaceTextures, materialParameters, materialParametersByArea, fresnelScaleByArea, decalGlowByName, idleLighting, hideChildEffects }, loadedData) {
-  const isShipPreview = !new URLSearchParams(location.search).get('ship')?.startsWith('object-');
+  const route = new URLSearchParams(location.search);
+  const isShipPreview = !route.get('ship')?.startsWith('object-');
+  const prefetchControllers = shipPreviewRules.avalanche.isBrowserMabebu(dna) && !route.has('fitting');
   const data = loadedData ?? await dnaHandler.Handle(dna);
   if (textureVariants) {
     data.Register({
@@ -133,6 +172,9 @@ async function fetchShipHull(scene, dnaHandler, { dna, shaders = [], textureVari
           }
         }
       };
+      if (name === 'SetupControllers' && prefetchControllers) {
+        void prefetchHullControllers(factory, args).catch(() => {});
+      }
       effects.push({ name, setup: run });
     };
   }
@@ -152,17 +194,8 @@ async function fetchShipHull(scene, dnaHandler, { dna, shaders = [], textureVari
       } finally {
         if (localLightShaders.size) data.generic.GetShaderConfig = getShaderConfig;
       }
-      if (/^uwi01_t(?:1|2a|2b):upwell-ship:generic$/.test(dna)) {
-        // Grey azure covers the deck plates. The metallic lapis trim needs a separate
-        // adjustment from the matte lapis panels under the shared viewer lighting.
-        const colorScales = {
-          Mtl2DiffuseColor: [1.90, 2.18, 2.53],
-          Mtl2FresnelColor: [1.11, 1.22, 1.36],
-          Mtl3DiffuseColor: [1.04, 1.11, 1.17],
-          Mtl3FresnelColor: [1.04, 1.11, 1.17],
-          Mtl4DiffuseColor: [1.25, 1.43, 1.59],
-          Mtl4FresnelColor: [1.22, 1.34, 1.46]
-        };
+      const { dna: industrialDna, colorScales } = shipPreviewRules.upwellIndustrial;
+      if (industrialDna.test(dna)) {
         for (const { name, effect } of args[1].mesh.opaqueAreas) {
           if (!name.startsWith('area_hull') || !effect) continue;
           const parameters = effect.GetParameters();
@@ -276,6 +309,28 @@ async function fetchShipHull(scene, dnaHandler, { dna, shaders = [], textureVari
   }
 }
 
+async function prefetchHullControllers(factory, args) {
+  const { hull, faction } = args[2];
+  const filter = args[4] ?? factory.BuildFilter.STANDALONE;
+  const urls = new Set();
+  for (const controller of hull.controllers ?? []) {
+    if ((!controller.visibilityGroup || faction.HasVisibilityGroup(controller.visibilityGroup)) &&
+        factory.PassesBuildFilter(controller, filter) &&
+        !tw2.resMan.motherLode.Find(controller.path)?.IsGood()) {
+      urls.add(tw2.GetURL(controller.path));
+    }
+  }
+  for (const url of urls) {
+    try {
+      // Fill the HTTP cache without keeping a decoded controller or response buffer.
+      const response = await fetch(url, { cache: 'force-cache', priority: 'low' });
+      await response.body?.pipeTo(new WritableStream());
+    } catch {
+      // The regular sequential controller setup handles any load errors.
+    }
+  }
+}
+
 function adjustIdleLightSets(ship, type, adjust) {
   const LightSet = tw2.GetClass(type);
   for (const set of ship.attachments) {
@@ -373,15 +428,64 @@ function verifyShipParts(parts, shaders) {
   }
 }
 
+function releaseLargeTextureDownloads() {
+  if (typeof ArrayBuffer.prototype.transfer !== 'function') return;
+  // Only detach buffers that belong to a fresh download by this preview.
+  const downloads = new WeakSet();
+  const manager = tw2.resMan;
+  const fetchRaw = manager.FetchRaw;
+  manager.FetchRaw = function (url, type) {
+    const pending = fetchRaw.call(this, url, type);
+    if (type !== 'arraybuffer' || typeof url !== 'string' || !url.endsWith('.dds')) return pending;
+    return pending.then(buffer => {
+      if (buffer.byteLength >= 8 * 1024 * 1024) downloads.add(buffer);
+      return buffer;
+    });
+  };
+
+  const texture = tw2.GetClass('Tw2TextureRes').prototype;
+  const prepare = texture.Prepare;
+  texture.Prepare = function (buffer, ...args) {
+    const result = prepare.call(this, buffer, ...args);
+    // Volume textures can need their source again when the sampler changes.
+    if (this.texture && !this._volumeSource && downloads.delete(buffer)) {
+      buffer.transfer(0);
+    }
+    return result;
+  };
+}
+
 async function initializeShipPreview(canvas = document.getElementById('ship')) {
   const resources = new URL('res/', location.href).href;
   const dnaHandler = new CCPWGL2.EveSOFDataHandler();
+  let isPreviewVisible = true;
+  let isPreviewCovered = false;
+  const frame = window.frameElement;
+  if (frame && !previewParams.has('desktop')) {
+    const host = frame.ownerDocument;
+    const observer = new host.defaultView.IntersectionObserver(([entry]) => {
+      isPreviewVisible = entry.isIntersecting;
+    });
+    observer.observe(frame);
+    const updateModalCoverage = () => {
+      const modal = host.querySelector('dialog:modal');
+      isPreviewCovered = Boolean(modal && !modal.contains(frame));
+    };
+    const onDialogToggle = event => {
+      if (event.target.tagName === 'DIALOG') queueMicrotask(updateModalCoverage);
+    };
+    host.addEventListener('beforetoggle', onDialogToggle, { capture: true, signal: previewLifetime.signal });
+    updateModalCoverage();
+    previewLifetime.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
+  }
   performance.mark('ship-preview-engine-start');
   await tny.Initialize({
     canvas,
     camera: { canvas },
-    // During a layout change the animation loop can see an iframe with no drawing area.
     render: delta => {
+      // Skip drawing while obscured. The engine can keep preparing resources.
+      if (!isPreviewVisible || isPreviewCovered) return;
+      // During a layout change the iframe can briefly have no drawing area.
       if (!canvas.clientWidth || !canvas.clientHeight) return;
       updateIdleShipPose?.();
       tny.Render(delta);
@@ -399,11 +503,10 @@ async function initializeShipPreview(canvas = document.getElementById('ship')) {
       shaderQuality: tw2.const.DeviceShaderQuality.MEDIUM
     }
   });
+  releaseLargeTextureDownloads();
   tw2.SetBlackPathExtensionHandler('png', path => {
-    // The Tetrimon pattern lists the published PNG for the Center Grade mask.
-    if (path === 'res:/texture/projection/skinr_texture_assets_published/cosm_gradient_04_2k.png') {
-      return 'res:/texture/projection/cosm_gradient_04_2k.dds';
-    }
+    const { authored, packaged } = shipPreviewRules.tetrimonPng;
+    if (path === authored) return packaged;
     // Keep CCPWGL2's cube texture handling for other PNG references.
     return path.includes('_cube') ? path.replace('.png', '.qube') : path;
   });
@@ -441,12 +544,15 @@ async function initializeShipPreview(canvas = document.getElementById('ship')) {
   space.ambientColor.set([0.18, 0.18, 0.18, 1]);
   space.reflectionIntensity = 0.65;
   space.sunDirection.set([0.56, -0.65, -0.35]);
-  const lightingReady = Promise.allSettled([
+  let lightingReady;
+  const loadLighting = () => lightingReady ??= Promise.allSettled([
     space.SetEnvMapReflection('res:/dx9/scene/fitting/fitting_cube_refl_10.dds', true),
     space.SetEnvMapDiffuse('res:/dx9/scene/fitting/fitting_cube.dds', true),
     space.SetEnvMapBlur('res:/dx9/scene/fitting/fitting_cube_blur.dds', true)
   ]).then(() => performance.mark('ship-preview-lighting-ready'));
-  return { canvas, dnaHandler, scene, space, lightingReady };
+  // A warm engine can wait for a visible hull before downloading the lighting textures.
+  if (previewParams.get('warm') !== '1') void loadLighting();
+  return { canvas, dnaHandler, scene, space, loadLighting };
 }
 
 function bindPreviewNavigation(canvas, camera, { resetView, panByPixels, zoom }) {
@@ -635,7 +741,12 @@ function renderObjectIllustration(original, { name, illustration: { kind, color 
   canvas.addEventListener('lostpointercapture', () => { orbit = undefined; });
   canvas.addEventListener('keydown', update);
   canvas.addEventListener('wheel', update);
-  new ResizeObserver(update).observe(canvas);
+  const resizeObserver = new ResizeObserver(update);
+  resizeObserver.observe(canvas);
+  previewLifetime.signal.addEventListener('abort', () => {
+    resizeObserver.disconnect();
+    if (frame !== undefined) cancelAnimationFrame(frame);
+  }, { once: true });
   resetView();
   return new Promise(resolve => requestAnimationFrame(resolve));
 }
@@ -689,12 +800,15 @@ function hullFramingClearance(camera, corners, aspect) {
 
 async function startShipPreview(shipId, base, fitting, subsystems, skinId) {
   const circular = fitting || new URLSearchParams(location.search).get('circular') === '1';
-  const { canvas, dnaHandler, scene, space, lightingReady } = await engineReady;
+  const { canvas, dnaHandler, scene, space, loadLighting } = await engineReady;
+  previewLifetime.signal.throwIfAborted();
+  const lightingReady = loadLighting();
   if (base.idleLighting?.localLightBrightness !== undefined) {
     tw2.localLightBrightness = base.idleLighting.localLightBrightness;
   }
   const skinDna = !fitting && skinId ? await readShipSkin(shipId, base, skinId) : null;
   const configuration = skinDna ? shipSkinConfiguration(base, skinDna) : base;
+  let renderedDna = configuration.dna;
   document.title = `${configuration.name} 3D View`;
   canvas.setAttribute('aria-label', `${configuration.name} 3D model. Drag or use arrow keys to rotate. Right-drag to pan. Scroll or use plus and minus to zoom.`);
   const assembly = fitting && configuration.fittingSubsystems
@@ -725,18 +839,39 @@ async function startShipPreview(shipId, base, fitting, subsystems, skinId) {
     return null;
   };
   const [parts, sceneObject] = await Promise.all([loadHull(), loadSceneObject(), lightingReady, shaderReady]);
+  previewLifetime.signal.throwIfAborted();
   if (assembly) assembly.apply(parts);
   else if (!sceneObject) verifyShipParts(parts, configuration.shaders);
   let ship = sceneObject ?? assembly?.ship ?? parts[0].ship;
   if (configuration.planet) scene.treatPlanetsAsObjects = true;
   scene.AddObject(ship);
   ship.SetRotationFromEulerDegreeValues(-1.4, 0, 0).UpdateValues();
+  const framing = createPreviewFraming({
+    canvas, space, ship, fitting, circular, objectPreview: shipId.startsWith('object-'),
+    fittingFrame: configuration.fittingFraming, pageFrame: configuration.framing,
+    planetResource: configuration.planet?.resPath
+  });
+  updateIdleShipPose = framing.updateIdlePose;
+
+  const replaceHull = (nextShip, nextDna) => {
+    const sameSilhouette = shipPreviewRules.avalanche.sharesSilhouette(shipId, circular, base.dna, renderedDna, nextDna);
+    const previousShip = ship;
+    scene.AddObject(nextShip);
+    scene.RemoveObject(previousShip);
+    ship = nextShip;
+    renderedDna = nextDna;
+    releaseUnusedHullTextures(scene, previousShip);
+    framing.changeHull(nextShip, { sameSilhouette, settleMs: configuration.skinFramingSettleMs });
+  };
+  return { ship, parts, assembly, variant, framing, replaceHull, configuration: base, dnaHandler, scene, space };
+}
+
+function createPreviewFraming({ canvas, space, ship: initialShip, fitting, circular, objectPreview,
+  fittingFrame, pageFrame, planetResource }) {
+  let ship = initialShip;
   const camera = tny.GetCamera();
-  const fittingFrame = configuration.fittingFraming;
-  const pageFrame = configuration.framing;
-  const frameStarDisc = configuration.planet?.resPath.includes('/sun/');
-  const frameLavaDisc = configuration.planet?.resPath.includes('/tg_kspace/lava_');
-  const objectPreview = shipId.startsWith('object-');
+  const frameStarDisc = planetResource?.includes('/sun/');
+  const frameLavaDisc = planetResource?.includes('/tg_kspace/lava_');
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const idleStartedAt = performance.now();
   let idlePoseIsNeutral = true;
@@ -752,6 +887,7 @@ async function startShipPreview(shipId, base, fitting, subsystems, skinId) {
       drift * 0.30 * Math.sin(phase * 1.15)
     ).UpdateValues();
   };
+  const updateIdlePose = objectPreview ? undefined : setIdlePose;
   const referenceAspect = fitting ? fittingFrame?.referenceAspect : pageFrame?.referenceAspect;
   let framing = camera.FitToScreen(ship, { margin: 1.15, aspect: referenceAspect });
   if (!framing) throw new Error('The ship has no renderable bounds.');
@@ -822,7 +958,7 @@ async function startShipPreview(shipId, base, fitting, subsystems, skinId) {
   let maskContext;
   const withHullMask = (resolution, render) => {
     const { gl } = tw2.device;
-    if (!canvas.clientWidth || !canvas.clientHeight || !gl || gl.isContextLost()) return null;
+    if (previewLifetime.signal.aborted || !canvas.clientWidth || !canvas.clientHeight || !gl || gl.isContextLost()) return null;
     // Mask rendering suspends engine updates, including its normal canvas resize.
     tw2.device.Resize();
     if (!gl.drawingBufferWidth || !gl.drawingBufferHeight) return null;
@@ -852,7 +988,7 @@ async function startShipPreview(shipId, base, fitting, subsystems, skinId) {
     const context = maskContext ??= snapshot.getContext('2d', { willReadFrequently: true });
     if (!context) return null;
     try {
-      updateIdleShipPose?.(true);
+      updateIdlePose?.(true);
       tny.options.update = false;
       tny.options.clearColor = [0, 0, 0, 0];
       // The normal render makes the canvas opaque after drawing the scene.
@@ -879,7 +1015,7 @@ async function startShipPreview(shipId, base, fitting, subsystems, skinId) {
       tny.options.clearColor = clearColor;
       tny.options.colorMask = colorMask;
       tny.options.update = update;
-      updateIdleShipPose?.();
+      updateIdlePose?.();
     }
   };
   const renderHullMask = (snapshot, context) => {
@@ -908,8 +1044,7 @@ async function startShipPreview(shipId, base, fitting, subsystems, skinId) {
   let calibratedFrame;
   const calibratedAspects = new Map();
   let pendingFraming;
-  let skinSilhouetteReadyAt = 0;
-  if (!objectPreview) updateIdleShipPose = setIdlePose;
+  let silhouetteReadyAt = 0;
   const applyDefaultPose = pose => {
     camera.wrapped.ResetMotion();
     restorePose(pose);
@@ -927,7 +1062,7 @@ async function startShipPreview(shipId, base, fitting, subsystems, skinId) {
       framePageHull();
       return;
     }
-    const settleTime = skinSilhouetteReadyAt - performance.now();
+    const settleTime = silhouetteReadyAt - performance.now();
     if (settleTime > 0) {
       setTimeout(() => measurePageFraming(request, pass, previousSample), settleTime);
       return;
@@ -1031,13 +1166,20 @@ async function startShipPreview(shipId, base, fitting, subsystems, skinId) {
     window.addEventListener('message', event => {
       if (event.source === parent && (event.origin === location.origin || event.origin === 'null') &&
           event.data?.type === 'ship-preview-reset') framePageHull();
-    });
+    }, { signal: previewLifetime.signal });
   }
   const markAdjusted = () => { viewAdjusted = true; };
   for (const event of ['pointerdown', 'wheel', 'keydown']) canvas.addEventListener(event, markAdjusted);
-  new ResizeObserver(() => {
+  const resizeObserver = new ResizeObserver(() => {
     if (!viewAdjusted && canvas.clientWidth && canvas.clientHeight) framePageHull();
-  }).observe(canvas);
+  });
+  resizeObserver.observe(canvas);
+  previewLifetime.signal.addEventListener('abort', () => {
+    resizeObserver.disconnect();
+    pendingFraming = undefined;
+    if (maskCanvas) maskCanvas.width = maskCanvas.height = 0;
+    maskCanvas = maskContext = undefined;
+  }, { once: true });
 
   const captureSnapshot = () => {
     // Fold any current drag or zoom into the live pose before restoring the initial view.
@@ -1077,21 +1219,24 @@ async function startShipPreview(shipId, base, fitting, subsystems, skinId) {
     }
     if (!viewAdjusted) framePageHull();
   };
-  const replaceHull = nextShip => {
+  const changeHull = (nextShip, { sameSilhouette, settleMs }) => {
     const boundsChanged = ship.GetGeometryResource() !== nextShip.GetGeometryResource();
-    const previousShip = ship;
-    scene.AddObject(nextShip);
-    scene.RemoveObject(previousShip);
+    const reuseCalibration = sameSilhouette && !settleMs && !boundsChanged && !viewAdjusted && !pendingFraming &&
+      calibratedFrame?.aspect === canvasAspect() &&
+      calibratedFrame.size === framingSize();
     ship = nextShip;
     idlePoseIsNeutral = true;
-    releaseUnusedHullTextures(scene, previousShip);
-    // A SKIN can change the rendered silhouette even when it shares the hull mesh.
-    if (configuration.skinFramingSettleMs) {
-      skinSilhouetteReadyAt = performance.now() + configuration.skinFramingSettleMs;
+    if (reuseCalibration) {
+      calibratedAspects.clear();
+      calibratedAspects.set(calibratedFrame.aspect, calibratedFrame);
+      return;
+    }
+    if (settleMs) {
+      silhouetteReadyAt = performance.now() + settleMs;
     }
     reframe(boundsChanged);
   };
-  return { ship, parts, assembly, variant, captureSnapshot, replaceHull, reframe, configuration: base, dnaHandler, scene, space };
+  return { captureSnapshot, changeHull, reframe, updateIdlePose };
 }
 
 function readShipMaskBounds(snapshot, context, discBrightness = 0) {
@@ -1153,6 +1298,8 @@ const previewNebulae = {
 };
 
 async function loadPreviewSky(space, initialBackground, fitting, defaultBackground, { onBackgroundReady, rememberOnSelection = false } = {}) {
+  const { signal } = previewLifetime;
+  if (signal.aborted) return;
   const defaultChoice = Object.hasOwn(previewNebulae, defaultBackground) ? defaultBackground : 'blue';
   const controls = document.getElementById('preview-background');
   const select = document.getElementById('background-select');
@@ -1171,13 +1318,13 @@ async function loadPreviewSky(space, initialBackground, fitting, defaultBackgrou
         status.textContent = 'Loading background…';
         const nebula = previewNebulae[choice];
         const [texture, { backgroundEffect: effect }] = await Promise.all([tw2.Fetch(nebula), fittingSky]);
-        if (request !== latestRequest) return;
+        if (signal.aborted || request !== latestRequest) return;
         if (!texture?.IsGood()) throw new Error('The nebula texture did not load.');
         if (!effect) throw new Error('The nebula effect is missing.');
         effect.SetTextures({ NebulaMap: nebula });
         if (!backgroundEffect) {
           await tw2.Watch(effect);
-          if (request !== latestRequest) return;
+          if (signal.aborted || request !== latestRequest) return;
           if (!effect.IsGood()) throw new Error('The nebula effect did not load.');
           backgroundEffect = effect;
           space.backgroundEffect = effect;
@@ -1189,7 +1336,7 @@ async function loadPreviewSky(space, initialBackground, fitting, defaultBackgrou
       }
       if (remember && !rememberOnSelection) parent.postMessage({ type: 'ship-preview-background', choice }, '*');
     } catch (error) {
-      if (request !== latestRequest) return;
+      if (signal.aborted || request !== latestRequest) return;
       select.value = activeBackground ?? choice;
       status.textContent = 'Background unavailable.';
       console.warn('Ship preview background did not load', error);
@@ -1200,13 +1347,13 @@ async function loadPreviewSky(space, initialBackground, fitting, defaultBackgrou
   if (!fitting) document.getElementById('reset-view').addEventListener('click', () => {
     select.value = defaultChoice;
     void showBackground(defaultChoice, true);
-  });
-  select.addEventListener('change', () => void showBackground(select.value, true));
+  }, { signal });
+  select.addEventListener('change', () => void showBackground(select.value, true), { signal });
   select.value = Object.hasOwn(previewNebulae, initialBackground) ? initialBackground : defaultChoice;
   await showBackground(select.value);
 }
 
-async function finishShipEffects(parts, name, waitForHeat = false) {
+async function finishShipEffects(parts, name, waitForHeat = false, skipDelay) {
   const pending = parts.filter(part => !part.effectsStarted);
   const heated = [];
   for (const part of pending) {
@@ -1220,9 +1367,17 @@ async function finishShipEffects(parts, name, waitForHeat = false) {
     }
     if (part.setupHeat) heated.push(part.setupHeat);
   }
-  if (waitForHeat && heated.length) {
+  if (waitForHeat && heated.length && !skipDelay?.aborted) {
     // Keep the slower precompilation off the first interactive frames.
-    await new Promise(resolve => setTimeout(resolve, 600));
+    await new Promise(resolve => {
+      const finish = () => {
+        clearTimeout(timer);
+        skipDelay?.removeEventListener('abort', finish);
+        resolve();
+      };
+      const timer = setTimeout(finish, 600);
+      skipDelay?.addEventListener('abort', finish, { once: true });
+    });
   }
   for (const setup of heated) {
     try {
@@ -1233,7 +1388,7 @@ async function finishShipEffects(parts, name, waitForHeat = false) {
   }
 }
 
-function watchTenguSubsystems(assembly, variant, scene, effectsReady, configuration, reframe) {
+function watchTenguSubsystems(assembly, variant, scene, effectsReady, shipId, configuration, reframe) {
   let current = variant;
   let requested = current;
   let activeSkin = '';
@@ -1252,7 +1407,7 @@ function watchTenguSubsystems(assembly, variant, scene, effectsReady, configurat
     status.hidden = true;
     if (swapping) return;
     swapping = true;
-    const resourcePump = startDesktopResourcePump();
+    const stopResourcePump = startDesktopResourcePump();
     try {
       await effectsReady;
       while (requested !== current || requestedSkin !== activeSkin || reportSkin) {
@@ -1260,9 +1415,9 @@ function watchTenguSubsystems(assembly, variant, scene, effectsReady, configurat
         const nextSkin = requestedSkin;
         try {
           if (next !== current || nextSkin !== activeSkin) {
-            const dna = nextSkin ? await readShipSkin('tengu', configuration, nextSkin) : configuration.dna;
+            const dna = nextSkin ? await readShipSkin(shipId, configuration, nextSkin) : configuration.dna;
             const parts = await assembly.load(next, dna);
-            await finishShipEffects(parts, 'Tengu');
+            await finishShipEffects(parts, configuration.name);
             if (requested !== next || requestedSkin !== nextSkin) continue;
             assembly.apply(parts);
             scene.Rebuild();
@@ -1282,7 +1437,7 @@ function watchTenguSubsystems(assembly, variant, scene, effectsReady, configurat
         reportSkin = false;
       }
     } finally {
-      clearInterval(resourcePump);
+      stopResourcePump?.();
       swapping = false;
     }
   });
@@ -1319,8 +1474,9 @@ function releaseUnusedHullTextures(scene, hull) {
   }
 }
 
-function watchShipSkins(scene, dnaHandler, configuration, shipId, replaceHull, skinId, previewReady) {
+function watchShipSkins(scene, dnaHandler, configuration, shipId, replaceHull, skinId, previewReady, skipInitialEffectDelay) {
   const { shaders, name } = configuration;
+  let activePreparedShader;
   let active = skinId || '';
   let requested = active;
   let swapping = false;
@@ -1330,26 +1486,45 @@ function watchShipSkins(scene, dnaHandler, configuration, shipId, replaceHull, s
     const { skinId } = event.data;
     if (typeof skinId !== 'string' || (skinId && !/^\d+$/.test(skinId))) return;
     requested = skinId;
+    if (requested !== active) skipInitialEffectDelay?.abort();
     if (swapping) return;
     swapping = true;
-    const desktopSkinLoadTimer = startDesktopResourcePump();
+    const stopResourcePump = startDesktopResourcePump();
     try {
       await previewReady;
       for (;;) {
         const next = requested;
         let ok = true;
         let unusedHull;
+        let preparedSkinShader;
+        let skinShaderReady;
         try {
           if (next !== active) {
+            discardPreparedSkinShader(activePreparedShader);
+            activePreparedShader = undefined;
             const dna = next ? await readShipSkin(shipId, configuration, next) : configuration.dna;
+            const avalancheRules = shipPreviewRules.avalanche;
+            const particleShader = avalancheRules.particleShader;
+            if (avalancheRules.isBrowserMabebu(dna) && !tw2.resMan.motherLode.Find(`res:/${particleShader}`)?.IsGood()) {
+              preparedSkinShader = particleShader;
+            }
+            const fitting = new URLSearchParams(location.search).has('fitting');
+            if (preparedSkinShader && !fitting) {
+              // The Ship Viewer can fetch the package while the new hull is built.
+              skinShaderReady = loadPreparedHullShaders([preparedSkinShader], { discardAfterUse: true }).catch(() => {});
+            }
             const part = await fetchShipHull(scene, dnaHandler, next ? shipSkinConfiguration(configuration, dna) : configuration);
             unusedHull = part.ship;
             if (requested !== next) continue;
             verifyShipParts([part], shaders);
+            if (preparedSkinShader) {
+              skinShaderReady ??= loadPreparedHullShaders([preparedSkinShader], { discardAfterUse: true }).catch(() => {});
+              await skinShaderReady;
+            }
             await finishShipEffects([part], name);
             if (requested !== next) continue;
             part.ship.SetRotationFromEulerDegreeValues(-1.4, 0, 0).UpdateValues();
-            replaceHull(part.ship);
+            replaceHull(part.ship, dna);
             unusedHull = undefined;
             active = next;
           }
@@ -1357,6 +1532,11 @@ function watchShipSkins(scene, dnaHandler, configuration, shipId, replaceHull, s
           console.warn(`${name} SKIN could not load`, error);
           ok = false;
         } finally {
+          if (skinShaderReady) {
+            await skinShaderReady;
+            if (active === next) activePreparedShader = preparedSkinShader;
+            else discardPreparedSkinShader(preparedSkinShader);
+          }
           if (unusedHull) releaseUnusedHullTextures(scene, unusedHull);
         }
         if (requested !== next) continue;
@@ -1364,31 +1544,37 @@ function watchShipSkins(scene, dnaHandler, configuration, shipId, replaceHull, s
         break;
       }
     } finally {
-      clearInterval(desktopSkinLoadTimer);
+      stopResourcePump?.();
       swapping = false;
     }
   });
 }
 
 function waitForSnapshotDecision() {
+  const { signal } = previewLifetime;
+  if (signal.aborted) return Promise.resolve(false);
   return new Promise(resolve => {
     const finish = capture => {
       clearTimeout(timer);
       window.removeEventListener('message', receiveDecision);
+      signal.removeEventListener('abort', cancel);
       resolve(capture);
     };
+    const cancel = () => finish(false);
     const receiveDecision = event => {
       if (event.source === parent && (event.origin === location.origin || event.origin === 'null') &&
           event.data?.type === 'ship-preview-snapshot-decision') finish(event.data.capture === true);
     };
     const timer = setTimeout(() => finish(false), 35_000);
     window.addEventListener('message', receiveDecision);
+    signal.addEventListener('abort', cancel, { once: true });
   });
 }
 
 async function showShipPreview(shipId, fitting, capture, background, subsystems, defaultBackground, skinId) {
   const captureRequested = capture === 'check' ? waitForSnapshotDecision() : capture;
   const entry = await loadPreviewConfiguration(shipId);
+  if (previewLifetime.signal.aborted) return;
   if (entry.illustration) {
     const skyCanvas = document.getElementById('ship');
     const firstFrame = renderObjectIllustration(skyCanvas, entry);
@@ -1398,25 +1584,31 @@ async function showShipPreview(shipId, fitting, capture, background, subsystems,
     skyCanvas.setAttribute('aria-hidden', 'true');
     document.body.prepend(skyCanvas);
     await firstFrame;
+    if (previewLifetime.signal.aborted) return;
     parent.postMessage('ship-preview-ready', '*');
     try {
       engineReady ??= initializeShipPreview(skyCanvas);
       const { space } = await engineReady;
+      if (previewLifetime.signal.aborted) return;
       const drawSky = () => {
+        if (previewLifetime.signal.aborted) return;
         tny.options.render = true;
         try { tny.Render(0); }
         finally { tny.options.render = false; }
       };
-      new ResizeObserver(drawSky).observe(skyCanvas);
+      const resizeObserver = new ResizeObserver(drawSky);
+      resizeObserver.observe(skyCanvas);
+      previewLifetime.signal.addEventListener('abort', () => resizeObserver.disconnect(), { once: true });
       await loadPreviewSky(space, background, fitting, defaultBackground, { onBackgroundReady: drawSky, rememberOnSelection: true });
     } finally {
-      clearInterval(desktopLoadTimer);
+      stopInitialResourcePump?.();
     }
     return;
   }
   engineReady ??= initializeShipPreview();
-  const { ship, parts, assembly, variant, captureSnapshot, replaceHull, reframe, configuration, dnaHandler, scene, space } =
-    await startShipPreview(shipId, entry, fitting, subsystems, skinId).finally(() => clearInterval(desktopLoadTimer));
+  const { ship, parts, assembly, variant, framing, replaceHull, configuration, dnaHandler, scene, space } =
+    await startShipPreview(shipId, entry, fitting, subsystems, skinId).finally(stopInitialResourcePump);
+  if (previewLifetime.signal.aborted) return;
   const { name, starfield } = configuration;
   // The immediate draw bypasses the engine's normal resize step.
   const { device } = tw2;
@@ -1434,28 +1626,31 @@ async function showShipPreview(shipId, fitting, capture, background, subsystems,
   console.debug(`${name} hull startup: ` + JSON.stringify(performance.getEntriesByType('mark')
     .filter(entry => entry.name.startsWith('ship-preview-'))
     .map(entry => [entry.name, Math.round(entry.startTime)])));
+  const skipInitialEffectDelay = shipPreviewRules.avalanche.skipInitialEffectDelay(shipId, fitting) ? new AbortController() : undefined;
   const effectsReady = new Promise(resolve => schedulePreviewFrame(() => schedulePreviewFrame(resolve))).then(() => {
+    if (previewLifetime.signal.aborted) return;
     const objectPreview = shipId.startsWith('object-');
     if (starfield || objectPreview) {
       void loadPreviewSky(space, background, fitting, defaultBackground, { rememberOnSelection: objectPreview })
         .catch(error => console.warn('Ship preview sky did not load', error));
     }
     performance.mark('ship-preview-effects-start');
-    return finishShipEffects(parts, name, true).then(() => {
-      if (objectPreview || fitting) reframe();
+    return finishShipEffects(parts, name, true, skipInitialEffectDelay?.signal).then(() => {
+      if (!previewLifetime.signal.aborted && (objectPreview || fitting)) framing.reframe();
     });
   });
-  if (assembly) watchTenguSubsystems(assembly, variant, scene, effectsReady, configuration, reframe);
+  if (assembly) watchTenguSubsystems(assembly, variant, scene, effectsReady, shipId, configuration, framing.reframe);
   const previewReady = effectsReady.then(async () => {
     if (!fitting && !configuration.planet && !configuration.sceneObject && await captureRequested) {
       try {
         await Promise.race([tw2.Watch(ship.wrapped), new Promise(resolve => setTimeout(resolve, 3000))]).catch(() => {});
-        let image = captureSnapshot();
+        if (previewLifetime.signal.aborted) return;
+        let image = framing.captureSnapshot();
         // Some hull passes can still return transparent pixels after their resources are ready.
         // Each capture restores the live view so it can render normally before a retry.
         for (let retry = 0; !image && retry < 2 && !tw2.device.gl.isContextLost(); retry++) {
           await new Promise(resolve => setTimeout(resolve, 100));
-          image = captureSnapshot();
+          image = framing.captureSnapshot();
         }
         if (image?.startsWith('data:image/webp;base64,')) {
           parent.postMessage({ type: 'ship-preview-snapshot', image }, '*');
@@ -1468,7 +1663,7 @@ async function showShipPreview(shipId, fitting, capture, background, subsystems,
     }
   });
   if (!assembly && configuration.dna && !shipId.startsWith('object-')) {
-    watchShipSkins(scene, dnaHandler, configuration, shipId, replaceHull, skinId, previewReady);
+    watchShipSkins(scene, dnaHandler, configuration, shipId, replaceHull, skinId, previewReady, skipInitialEffectDelay);
   }
   parent.postMessage('ship-preview-ready', '*');
   await previewReady;
@@ -1478,7 +1673,8 @@ function displayShipPreview(shipId, fitting, capture, background, subsystems, de
   document.documentElement.toggleAttribute('data-hide-controls',
     new URLSearchParams(location.search).get('hideControls') === '1');
   void showShipPreview(shipId, fitting, capture, background, subsystems, defaultBackground, skinId).catch(error => {
-    clearInterval(desktopLoadTimer);
+    stopInitialResourcePump?.();
+    if (previewLifetime.signal.aborted) return;
     console.warn('Ship client shader preview failed', error);
     parent.postMessage('ship-preview-error', '*');
   });
@@ -1488,7 +1684,7 @@ const previewParams = new URLSearchParams(location.search);
 function startDesktopResourcePump() {
   if (previewParams.get('desktop') !== '1') return undefined;
   let lastFrame = -1;
-  return setInterval(() => {
+  const timer = setInterval(() => {
     const { frameCounter, gl } = tw2.device;
     // A covered desktop iframe can stop receiving animation frames while WebGL stays active.
     // Finish preparing resources without running animation or drawing background frames.
@@ -1497,15 +1693,40 @@ function startDesktopResourcePump() {
     }
     lastFrame = frameCounter;
   }, 100);
+  const stop = () => {
+    clearInterval(timer);
+    previewLifetime.signal.removeEventListener('abort', stop);
+  };
+  previewLifetime.signal.addEventListener('abort', stop, { once: true });
+  return stop;
 }
-const desktopLoadTimer = startDesktopResourcePump();
+const stopInitialResourcePump = startDesktopResourcePump();
+const requestEngineFrame = tw2.device.RequestAnimationFrame.bind(tw2.device);
+let engineFrame;
+tw2.device.RequestAnimationFrame = callback => {
+  if (previewLifetime.signal.aborted) return;
+  engineFrame = requestEngineFrame(callback);
+  return engineFrame;
+};
+
+function pauseShipPreview() {
+  previewLifetime.abort();
+  tny.options.render = false;
+  updateIdleShipPose = undefined;
+  if (engineFrame !== undefined) {
+    tw2.device.CancelAnimationFrame(engineFrame);
+    engineFrame = undefined;
+  }
+}
+window.pauseShipPreview = pauseShipPreview;
 window.addEventListener('pagehide', event => {
   if (event.persisted) return;
-  clearInterval(desktopLoadTimer);
+  pauseShipPreview();
+  preparedHullShaders.clear();
+  pendingHullShaders.clear();
+  shipSkinRecipes.clear();
   const gl = tw2.device.gl;
-  if (!gl) return;
-  tny.options.render = false;
-  if (!gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext();
+  if (gl && !gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext();
 });
 const warmingUp = previewParams.get('warm') === '1';
 const requestedShipId = previewParams.get('ship') || 'impairor';
@@ -1580,7 +1801,14 @@ async function loadPreparedGeometry(url) {
   }
 }
 
-async function loadPreparedHullShaders(names) {
+function discardPreparedSkinShader(name) {
+  if (!name) return;
+  for (const key of preparedHullShaders.keys()) {
+    if (key.startsWith(`res:/${name}|`)) preparedHullShaders.delete(key);
+  }
+}
+
+async function loadPreparedHullShaders(names, { discardAfterUse = false } = {}) {
   const { gl, emitterDepthRange, clipYFlip } = tw2.device;
   if (!names.length) return;
   const samplerCount = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS);
@@ -1593,8 +1821,11 @@ async function loadPreparedHullShaders(names) {
   const keyFor = (path, budget, range) => `${path}|${budget}|${range}`;
   window.ccpwgl2LookupPreparedEffect ??= options => {
     if (!options.emitterOptions.clipYFlip) return;
-    const shader = preparedHullShaders.get(keyFor(options.source, options.textureUnitBudget, options.emitterOptions.depthRange));
+    const key = keyFor(options.source, options.textureUnitBudget, options.emitterOptions.depthRange);
+    const shader = preparedHullShaders.get(key);
     if (shader) {
+      // Child effects can reach the resource queue after the SKIN switch is reported.
+      if (shader.discardAfterUse) preparedHullShaders.delete(key);
       performance.mark('ship-preview-pretranslated-shader-used');
       return shader;
     }
@@ -1602,7 +1833,8 @@ async function loadPreparedHullShaders(names) {
   await Promise.allSettled(names.flatMap(name => {
     const url = packages[name]?.[emitterDepthRange]?.[samplerCount];
     if (!url) return [];
-    const key = keyFor(hullShaderPath(name), samplerCount, emitterDepthRange);
+    const path = name.includes('/') ? `res:/${name}` : hullShaderPath(name);
+    const key = keyFor(path, samplerCount, emitterDepthRange);
     if (preparedHullShaders.has(key)) return [];
     if (!pendingHullShaders.has(key)) {
       const load = (async () => {
@@ -1613,7 +1845,7 @@ async function loadPreparedHullShaders(names) {
         const graphLength = new DataView(buffer).getUint32(0, true);
         if (graphLength >= buffer.byteLength - 4) return;
         const permutationGraph = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, graphLength)));
-        preparedHullShaders.set(key, { bytes: new Uint8Array(buffer, 4 + graphLength), permutationGraph });
+        preparedHullShaders.set(key, { bytes: new Uint8Array(buffer, 4 + graphLength), permutationGraph, discardAfterUse });
       })().finally(() => pendingHullShaders.delete(key));
       pendingHullShaders.set(key, load);
     }

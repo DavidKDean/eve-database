@@ -14101,7 +14101,8 @@
     },
     "geometry": {
       "resource": "res:/dx9/model/deployables/generic/citadel/l/cl1/cl1_t1.gr2",
-      "textures": []
+      "textures": [],
+      "prepared": "geometry/object-35833-99c4f8422b9075daca62a41c02a9edfa.bin.gz"
     },
     "structureFaction": "Upwell Consortium"
   },
@@ -14121,7 +14122,8 @@
     },
     "geometry": {
       "resource": "res:/dx9/model/deployables/generic/citadel/xl/cxl1/cxl1_t1.gr2",
-      "textures": []
+      "textures": [],
+      "prepared": "geometry/object-35834-0f36964bd820f28c70f2cfcdd2aba8e0.bin.gz"
     },
     "structureFaction": "Upwell Consortium"
   },
@@ -16679,7 +16681,8 @@
     },
     "geometry": {
       "resource": "res:/dx9/model/deployables/generic/skyhook/head/shoh01_t1.gr2",
-      "textures": []
+      "textures": [],
+      "prepared": "geometry/object-81080-be11889ff482a0651a7235f4bd4316e0.bin.gz"
     },
     "structureFaction": "Upwell Consortium"
   },

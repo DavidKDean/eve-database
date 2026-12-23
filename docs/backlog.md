@@ -4,6 +4,11 @@
 
 ## TODO
 
+### Combat Map for v1.0.6
+
+- [ ] Add a region view. Double-click a system to zoom into its region and show nearby systems, stargate connections, and recent kill hotspots. Keep single-click selection for pinning system details and killmail links. Add a control to return to the full map.
+
+
 - [ ] Verify the in-game details for **Orbital Skyhook Reagent Silos** (EVE type ID `81933`) and replace the placeholder. Check the bonus links from Squall, Deluge, Torrent, and Avalanche.
 - [ ] Audit coverage for other **player-built structures**. Use the EVE client and CCP Static Data Export to identify missing structure entries and verify their details and existing links.
 

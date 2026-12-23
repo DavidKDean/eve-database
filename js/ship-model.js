@@ -3,7 +3,10 @@ const shipPreviewIds = new Set(window.eveShipPreviewIds ?? []);
 const shipSnapshotCache = new Map();
 let shipSnapshotFactions;
 let shipSnapshotDatabase;
-let disposeShipModel;
+let activeShipModel;
+let retiringShipModel;
+const fittingPreviewReplaced = Symbol('fitting preview replaced');
+const shipModelLoads = new WeakMap();
 const shipPreviewBackgroundKey = 'eve-ship-preview-background';
 const shipPreviewFactionBackgrounds = new Map([
   ['Amarr Empire', 'amarr'],
@@ -141,15 +144,16 @@ function updateTenguPreview(frame, subsystems) {
   frame.contentWindow.postMessage({ type: 'ship-preview-tengu-subsystems', subsystems }, new URL(frame.src).origin);
 }
 
-async function openShipClientPreview(anchor, ship, signal, fitting, previewUrl = shipPreviewDirectory + 'index.html',
+function openShipClientPreview(anchor, ship, signal, fitting, previewUrl = shipPreviewDirectory + 'index.html',
   { hideControls, circular } = {}) {
+  signal.throwIfAborted();
   const snapshot = fitting || ship.objectPreview ? null : getShipSnapshot(ship.id).catch(() => null);
   const url = new URL(previewUrl, location.href);
   const backgroundKey = `${shipPreviewBackgroundKey}:${ship.objectPreview ?? ship.id}`;
   const defaultBackground = ship.objectPreview ? 'blue' : shipPreviewFactionBackgrounds.get(ship.faction) ?? 'blue';
   const background = getShipPreviewBackgroundOverride(backgroundKey) ?? defaultBackground;
   const art = anchor.parentElement;
-  const subsystems = fitting && ship.id === 'tengu' ? art.dataset.tenguSubsystems : undefined;
+  const subsystems = fitting ? art.dataset.tenguSubsystems : undefined;
   url.searchParams.set('ship', ship.id);
   url.searchParams.set('defaultBackground', defaultBackground);
   url.searchParams.set('background', background);
@@ -159,7 +163,6 @@ async function openShipClientPreview(anchor, ship, signal, fitting, previewUrl =
   if (circular) url.searchParams.set('circular', '1');
   if (subsystems) url.searchParams.set('subsystems', subsystems);
   if (snapshot) url.searchParams.set('snapshot', 'check');
-  signal.throwIfAborted();
   const warmingFrame = document.getElementById('ship-engine-preload');
   const warmingDocument = warmingFrame?.contentDocument;
   const engineListening = warmingDocument?.documentElement?.dataset.shipEngineListening === 'true';
@@ -211,20 +214,21 @@ async function openShipClientPreview(anchor, ship, signal, fitting, previewUrl =
   }
 
   return new Promise((resolve, reject) => {
-    const stopWaiting = () => {
+    let waiting = true;
+    const finish = (settle, value) => {
+      if (!waiting) return;
+      waiting = false;
       clearTimeout(timer);
       window.removeEventListener('message', onMessage);
-      signal.removeEventListener('abort', abort);
+      settle(value);
     };
-    const fail = error => {
-      stopWaiting();
-      frame.remove();
-      reject(error);
+    const dispose = () => {
+      if (signal.reason !== fittingPreviewReplaced || !deferFittingPreviewRemoval(frame)) frame.remove();
+      finish(reject, signal.reason);
     };
     const onMessage = event => {
-      if (event.source !== frame.contentWindow) return;
+      if (event.source !== frame.contentWindow || event.origin !== url.origin) return;
       if (event.data === 'ship-preview-ready') {
-        stopWaiting();
         frame.inert = false;
         if (snapshot) void snapshot.then(image => {
           if (signal.aborted || !frame.isConnected) return;
@@ -232,14 +236,13 @@ async function openShipClientPreview(anchor, ship, signal, fitting, previewUrl =
           frame.contentWindow.postMessage({ type: 'ship-preview-snapshot-decision', capture: !image }, url.origin);
         });
         if (subsystems && art.dataset.tenguSubsystems !== subsystems) updateTenguPreview(frame, art.dataset.tenguSubsystems);
-        resolve(frame);
+        finish(resolve, frame);
       } else if (event.data === 'ship-preview-error') {
-        fail(new Error('The client shader preview could not start.'));
+        finish(reject, new Error('The client shader preview could not start.'));
       }
     };
-    const abort = () => fail(signal.reason);
-    const timer = setTimeout(() => fail(new Error('The client shader preview timed out.')), 32_000);
-    signal.addEventListener('abort', abort, { once: true });
+    const timer = setTimeout(() => finish(reject, new Error('The client shader preview timed out.')), 32_000);
+    signal.addEventListener('abort', dispose, { once: true });
     window.addEventListener('message', onMessage);
     if (engineWarm) {
       anchor.parentElement.moveBefore(frame, anchor.nextSibling);
@@ -256,13 +259,56 @@ async function openShipClientPreview(anchor, ship, signal, fitting, previewUrl =
   });
 }
 
+function deferFittingPreviewRemoval(frame) {
+  if (retiringShipModel || !frame.isConnected || typeof document.body.moveBefore !== 'function') return false;
+  try {
+    const preview = frame.contentWindow;
+    if (typeof preview?.pauseShipPreview !== 'function') return false;
+    preview.pauseShipPreview();
+  } catch {
+    return false;
+  }
+  // Keep the old iframe connected until the readout can paint. Removing it can synchronously drain WebGL.
+  frame.hidden = true;
+  frame.inert = true;
+  frame.classList.remove('ship-model-frame');
+  frame.dataset.fittingPreviewRetiring = '';
+  document.body.moveBefore(frame, null);
+
+  let complete;
+  const done = new Promise(resolve => { complete = resolve; });
+  let scheduled = false;
+  let removed = false;
+  const remove = () => {
+    if (removed) return;
+    removed = true;
+    clearTimeout(deadline);
+    frame.remove();
+    retiringShipModel = undefined;
+    complete();
+  };
+  const deadline = setTimeout(remove, 160);
+  const afterPaint = () => {
+    if (removed || scheduled) return;
+    scheduled = true;
+    requestAnimationFrame(() => setTimeout(remove, 0));
+  };
+  retiringShipModel = { done, afterPaint };
+  return true;
+}
+
+function retireFittingShipModel() {
+  activeShipModel?.abort(fittingPreviewReplaced);
+  return retiringShipModel?.afterPaint;
+}
+
 function closeShipModel() {
-  disposeShipModel?.();
-  disposeShipModel = undefined;
+  activeShipModel?.abort();
 }
 
 async function showDefaultShipModel(art, ship, openedAt, fitting = false, skinPicker, { lifetime, hideControls, circular } = {}) {
   const status = art.querySelector('.ship-model-status');
+  if (!status?.isConnected || lifetime?.aborted) return;
   const controlsHint = 'Left-drag to rotate · Right-drag to pan · Scroll to zoom';
   if (!window.eveDesktop && location.protocol === 'file:') {
     status.textContent = '3D view unavailable';
@@ -270,26 +316,31 @@ async function showDefaultShipModel(art, ship, openedAt, fitting = false, skinPi
   }
 
   const load = new AbortController();
-  let preview;
-  let desktopLoad;
-  const dispose = () => {
-    load.abort();
-    preview?.remove();
-  };
-  if (lifetime) {
-    if (lifetime.aborted) return;
-    lifetime.addEventListener('abort', dispose, { once: true });
-  } else {
-    disposeShipModel = dispose;
+  const signal = lifetime ? AbortSignal.any([lifetime, load.signal]) : load.signal;
+  shipModelLoads.get(art)?.abort();
+  if (!lifetime) {
+    closeShipModel();
+    activeShipModel = load;
   }
+  shipModelLoads.set(art, load);
+  signal.addEventListener('abort', () => {
+    if (shipModelLoads.get(art) === load) shipModelLoads.delete(art);
+    if (activeShipModel === load) activeShipModel = undefined;
+  }, { once: true });
 
+  let desktopLoad;
   try {
+    if (retiringShipModel) {
+      await retiringShipModel.done;
+      signal.throwIfAborted();
+    }
     desktopLoad = await window.eveDesktop?.startShipPreviewLoad();
-    preview = await openShipClientPreview(status, ship, load.signal, fitting, desktopLoad?.url, { hideControls, circular });
-    if (load.signal.aborted) {
-      preview.remove();
+    if (!status.isConnected) {
+      load.abort();
       return;
     }
+    const preview = await openShipClientPreview(status, ship, signal, fitting, desktopLoad?.url, { hideControls, circular });
+    signal.throwIfAborted();
     status.textContent = controlsHint;
     if (skinPicker) {
       const previewOrigin = new URL(preview.src).origin;
@@ -313,22 +364,25 @@ async function showDefaultShipModel(art, ship, openedAt, fitting = false, skinPi
         requestedSkinId = event.data.activeSkinId;
         selectSkin(requestedSkinId);
         status.textContent = event.data.ok ? controlsHint : 'SKIN preview unavailable.';
-      }, { signal: load.signal });
+      }, { signal });
       if (select) {
-        select.addEventListener('change', () => requestSkin(select.value), { signal: load.signal });
+        select.addEventListener('change', () => requestSkin(select.value), { signal });
         select.disabled = false;
       } else {
         skinPicker.addEventListener('click', event => {
           const button = event.target.closest('button[data-ship-skin]');
           if (button) requestSkin(button.dataset.shipSkin);
-        }, { signal: load.signal });
+        }, { signal });
         for (const button of buttons) button.disabled = button.hasAttribute('data-skin-unavailable');
       }
     }
-    const timing = performance.measure(ship.id + '-page-to-hull', { start: openedAt, end: performance.now() });
+    const timingName = ship.id + '-page-to-hull';
+    performance.clearMeasures(timingName);
+    const timing = performance.measure(timingName, { start: openedAt, end: performance.now() });
     console.debug(ship.name + ' page to hull: ' + Math.round(timing.duration) + ' ms');
   } catch (error) {
-    if (load.signal.aborted) return;
+    if (signal.aborted) return;
+    load.abort();
     console.warn(ship.name + ' 3D view failed', error);
     status.textContent = '3D view unavailable';
   } finally {
