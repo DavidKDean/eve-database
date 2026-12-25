@@ -54,7 +54,7 @@ function stopCombatView() {
   disposeCurrentCombatView = undefined;
 }
 
-function monitorCombatActivity(panel, render, showError, { live = false } = {}) {
+function monitorCombatActivity(panel, render, showError, { live = false, systemId } = {}) {
   let revision, requestId = 0, timer, stopped = false;
   let currentHours;
   async function refresh(hours, { clear = false, firstResponse } = {}) {
@@ -67,7 +67,7 @@ function monitorCombatActivity(panel, render, showError, { live = false } = {}) 
     const isCurrent = () => !stopped && panel.isConnected && id === requestId;
     let delay = live ? 15_000 : 60_000;
     try {
-      const result = await (firstResponse ?? queryCombatActivity({ hours, revision, ...(live && { live: true, ticker: true }) }));
+      const result = await (firstResponse ?? queryCombatActivity({ hours, revision, systemId, ...(live && { live: true, ticker: true }) }));
       if (!isCurrent()) return;
       if (result.error) throw new Error(result.error);
       if (!result.unchanged) await render(result, isCurrent);
@@ -97,6 +97,34 @@ function monitorCombatActivity(panel, render, showError, { live = false } = {}) 
       if (live) document.removeEventListener('visibilitychange', updateVisibility);
     }
   };
+}
+
+let killmailTextContext;
+function fitKillmailRowText(list) {
+  const labels = list.querySelectorAll('button > span');
+  const first = labels[0];
+  const availableWidth = first?.clientWidth;
+  if (!availableWidth) return;
+  const { fontSize, fontWeight, fontFamily } = getComputedStyle(first.parentElement);
+  killmailTextContext ??= document.createElement('canvas').getContext('2d');
+  killmailTextContext.font = `${fontWeight} ${fontSize} ${fontFamily}`;
+  for (const label of labels) {
+    const textWidth = killmailTextContext.measureText(label.textContent).width;
+    label.style.fontSize = textWidth > availableWidth - 1 ? 'var(--type-label)' : '';
+  }
+}
+
+function addKillmailSnapshot(button, typeId) {
+  const ship = shipsByTypeId.get(typeId);
+  if (!ship) return;
+  const image = document.createElement('img');
+  image.alt = '';
+  image.loading = 'lazy';
+  image.decoding = 'async';
+  image.hidden = true;
+  image.addEventListener('error', () => { image.hidden = true; }, { once: true });
+  button.prepend(image);
+  void applyShipSnapshot(image, ship.id).catch(() => {});
 }
 
 function combatKillmailButton(row, label) {
@@ -132,16 +160,8 @@ async function loadTickerVictimNames(ids) {
   return names;
 }
 
-function renderLastHourKills(card) {
-  const list = card.querySelector('ul');
+function bindCombatTicker(card, list, pause) {
   const track = list.parentElement;
-  const status = card.querySelector('[role=status]');
-  const pause = card.querySelector('[data-pause-kills]');
-  const extraShipNames = new Map();
-  const shipName = type => catalogGroupRecords.get(type)?.name ?? extraShipNames.get(type);
-  let time;
-  let lastRows;
-
   const setTickerSpeed = speed => {
     for (const animation of list.getAnimations()) animation.updatePlaybackRate(speed);
   };
@@ -152,7 +172,22 @@ function renderLastHourKills(card) {
     const paused = card.toggleAttribute('data-paused');
     pause.textContent = paused ? 'Resume' : 'Pause';
   });
+  return count => {
+    list.style.setProperty('--ticker-duration', `${Math.max(15, count * 3.5)}s`);
+    setTickerSpeed(track.matches(':hover') ? 0.5 : 1);
+  };
+}
 
+function renderLastHourKills(card) {
+  const list = card.querySelector('ul');
+  const track = list.parentElement;
+  const status = card.querySelector('[role=status]');
+  const pause = card.querySelector('[data-pause-kills]');
+  const syncTicker = bindCombatTicker(card, list, pause);
+  const extraShipNames = new Map();
+  const shipName = type => catalogGroupRecords.get(type)?.name ?? extraShipNames.get(type);
+  let time;
+  let lastRows;
   const { refresh, stop } = monitorCombatActivity(card, async (result, isCurrent) => {
     const count = result.killCount ?? result.kills.length;
     const archived = combatArchiveCoverage(result);
@@ -185,10 +220,9 @@ function renderLastHourKills(card) {
         item.append(combatKillmailButton(row, `${ship} · ${location} · ${time.format(timestamp)} UTC`));
         return item;
       }));
-      list.style.setProperty('--ticker-duration', `${Math.max(15, rows.length * 3.5)}s`);
     }
     track.hidden = pause.hidden = !count;
-    if (count) setTickerSpeed(track.matches(':hover') ? 0.5 : 1);
+    if (count) syncTicker(rows.length);
   }, () => {
     status.textContent = list.children.length ? 'Refresh unavailable · Showing previous reports' : 'Kill data unavailable';
   }, { live: true });

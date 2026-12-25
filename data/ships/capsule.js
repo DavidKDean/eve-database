@@ -37,7 +37,7 @@ window.shipCatalogSeed.push({
       { group: 'Capacitor', values: [['Capacitor Capacity', '125.0 GJ'], ['Capacitor recharge time', '3m 7s']] },
       { group: 'Navigation', values: [
         ['Align Time', '0.09 s'], ['Maximum velocity', '150 m/sec'], ['Mass', '32,000 kg'],
-        ['Inertia modifier', '2×'], ['Warp speed', '4.00 AU/s'], ['Ansiblex activation cost', '1,000.0 GJ']
+        ['Inertia modifier', '2×'], ['Ship Warp Speed', '4.00 AU/s'], ['Ansiblex activation cost', '1,000.0 GJ']
       ] },
       { group: 'Targeting', values: [
         ['Signature radius', '25 m'], ['Maximum directional scan range', '14.36 AU'], ['Sensor strength', '3 points']

@@ -48,9 +48,9 @@ window.shipCatalogSeed.push(
         { group: 'Navigation', headerStat: { label: 'Align Time', value: '7.26 s' }, values: [['Maximum velocity', '295 m/sec'], ['Mass', '1,163,000 kg'], ['Inertia modifier', '4.5 x'], ['Ansiblex activation cost', '1000.0 GJ'], ['Ship Warp Speed', '3.00 AU/s']] },
         { group: 'Targeting', values: [['Maximum target range', '20.00 km'], ['Max locked targets', '3'], ['Signature radius', '50 m'], ['Scan resolution', '530 mm'], ['Maximum directional scan range', '14.36 AU'], ['Sensor strength', 'Gravimetric 9 points']] },
         { group: 'Drones', values: [['Drone capacity', '15 m³'], ['Drone bandwidth', '15 Mbit/sec']] },
-        { group: 'Inventory', values: [['Volume', '15,000.0 m³ (2,500.0 m³ Packaged)'], ['Capacity', '1215 m³']] },
+        { group: 'Inventory', values: [['Volume', '15,000.0 m³ (2,500.0 m³ Packaged)'], ['Capacity', '125 m³']] },
         { group: 'Electronic Resistances', values: [['Capacitor Warfare Resistance', '0%'], ['Sensor Warfare Resistance', '0%'], ['Stasis Webifier Resistance', '0%'], ['Weapon Disruption Resistance', '0%']] },
-        { group: 'Fitting', values: [['CPU Output', '115.0 tf'], ['Powergrid Output', '23.0 MW'], ['Turret Hardpoints', '0'], ['Launcher Hardpoints', '2'], ['High Power Slots', '2'], ['Medium Power Slots', '3'], ['Low Power Slots', '2'], ['Drones', '15.0 m³']] }
+        { group: 'Fitting', values: [['CPU Output', '115.0 tf'], ['Powergrid Output', '23.0 MW'], ['Turret Hardpoints', '0'], ['Launcher Hardpoints', '2'], ['High Power Slots', '2'], ['Medium Power Slots', '3'], ['Low Power Slots', '2']] }
       ],
       summary: ['The Taipan is a Guristas corvette, a ship type formerly known as a rookie ship. It was distributed as a promotion at PAX East 2013.'],
       skills: ['Spaceship Command I'],
@@ -92,7 +92,7 @@ window.shipCatalogSeed.push(
         { group: 'Drones', values: [['Drone capacity', '25 m³'], ['Drone bandwidth', '10 Mbit/sec']] },
         { group: 'Inventory', values: [['Volume', '16,500.0 m³ (2,500.0 m³ Packaged)'], ['Capacity', '130 m³']] },
         { group: 'Electronic Resistances', values: [['Capacitor Warfare Resistance', '0%'], ['Sensor Warfare Resistance', '0%'], ['Stasis Webifier Resistance', '0%'], ['Weapon Disruption Resistance', '0%']] },
-        { group: 'Fitting', values: [['CPU Output', '160.0 tf'], ['Powergrid Output', '40.0 MW'], ['Calibration', '350 points'], ['Turret Hardpoints', '0'], ['Launcher Hardpoints', '3'], ['High Power Slots', '3'], ['Medium Power Slots', '4'], ['Low Power Slots', '2'], ['Small Rig Slots', '3'], ['Drones', '25.0 m³']] }
+        { group: 'Fitting', values: [['CPU Output', '160.0 tf'], ['Powergrid Output', '40.0 MW'], ['Calibration', '350 points'], ['Turret Hardpoints', '0'], ['Launcher Hardpoints', '3'], ['High Power Slots', '3'], ['Medium Power Slots', '4'], ['Low Power Slots', '2'], ['Small Rig Slots', '3']] }
       ],
       summary: ['The Worm combines the Merlin hull’s shield defenses with three missile hardpoints and a strong role bonus to light combat drones.'],
       source: 'Stats and skills verified from EVE Online in-game screenshots.'

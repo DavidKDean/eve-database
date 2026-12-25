@@ -1,12 +1,16 @@
 const shipAttributeShardCount = 16;
 
 function renderShipAttributeData(ships) {
-  const labels = new Map();
-  function intern(label) {
-    if (!labels.has(label)) labels.set(label, labels.size);
-    return labels.get(label);
-  }
+  // Keep the dictionary and its numeric references in the same lazy download.
+  const shards = new Map();
   const pages = ships.map(ship => {
+    const index = ship.typeId % shipAttributeShardCount;
+    if (!shards.has(index)) shards.set(index, { labels: [], rows: {} });
+    const { labels, rows } = shards.get(index);
+    function intern(label) {
+      const id = labels.indexOf(label);
+      return id === -1 ? labels.push(label) - 1 : id;
+    }
     const { attributes, ...page } = ship.page;
     const sensorStrength = attributes.find(({ group }) => group === 'Targeting')
       ?.values.find(([label]) => label === 'Sensor strength')?.[1];
@@ -15,25 +19,22 @@ function renderShipAttributeData(ships) {
       if (headerStat) row.push([intern(headerStat.label), headerStat.value]);
       return row;
     });
-    return { ship: { ...ship, page: { ...page, baseSensorStrength: sensorStrength ?? null } }, groups };
+    rows[ship.typeId] = groups;
+    return { ...ship, page: { ...page, baseSensorStrength: sensorStrength ?? null } };
   });
-  const shards = new Map();
-  for (const { ship, groups } of pages) {
-    const index = ship.typeId % shipAttributeShardCount;
-    if (!shards.has(index)) shards.set(index, {});
-    shards.get(index)[ship.typeId] = groups;
-  }
-  const setup = `(() => {
-  const labels = ${JSON.stringify([...labels.keys()])};
-  window.eveShipAttributeShardCount = ${shipAttributeShardCount};
-  window.eveShipAttributeShards = Object.create(null);
-  window.readSdeShipAttributes = typeId => window.eveShipAttributeShards[typeId % ${shipAttributeShardCount}]?.[typeId]?.map(([group, entries, header]) => ({
+  const setup = `window.eveShipAttributeShardCount = ${shipAttributeShardCount};
+window.eveShipAttributeShards = Object.create(null);
+window.readSdeShipAttributes = typeId => {
+  const shard = window.eveShipAttributeShards[typeId % window.eveShipAttributeShardCount];
+  if (!shard) return;
+  const { labels, rows } = shard;
+  return rows[typeId]?.map(([group, entries, header]) => ({
     group: labels[group],
     values: entries.map(([label, ...fields]) => [labels[label], ...fields]),
     ...(header && { headerStat: { label: labels[header[0]], value: header[1] } })
   }));
-})();\n`;
-  return { ships: pages.map(({ ship }) => ship), setup, shards };
+};\n`;
+  return { ships: pages, setup, shards };
 }
 
 module.exports = { renderShipAttributeData };

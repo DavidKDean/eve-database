@@ -1,11 +1,25 @@
 html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; background: #000; }
 canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 canvas:active { cursor: grabbing; }
-canvas:focus-visible { outline: 2px solid #d9b46a; outline-offset: -2px; }
+canvas:focus-visible:not([data-pointer-focus]) { outline: 2px solid #d9b46a; outline-offset: -2px; }
+canvas[data-pointer-focus] { outline: none; }
 .illustration-sky { position: absolute; inset: 0; pointer-events: none; }
 .illustration-sky + canvas { position: relative; }
+.solar-scene-overlay { position: absolute; inset: 0; pointer-events: none; }
+.solar-scene-kill-layer { position: absolute; inset: 0; pointer-events: none; }
+.solar-scene-kill-layer button { position: absolute; top: 0; left: 0; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #ffd1d1; font: bold 10px system-ui, sans-serif; pointer-events: auto; cursor: pointer; }
+.solar-scene-kill-layer button::after { content: ""; position: absolute; inset: 7px; border: 2px solid #f07170; border-radius: 50% !important; pointer-events: none; }
+.solar-scene-kill-layer button:not(:empty)::after { inset: 2px; }
+.solar-scene-kill-layer button:is(:hover, :focus-visible)::after { border-color: #ffd1d1; }
 #preview-background { position: absolute; top: 8px; left: 8px; }
+[data-ship-view] #preview-background { left: auto; right: 102px; text-align: right; }
+[data-ship-view] #background-select { box-sizing: border-box; width: 107px; }
+[data-ship-view] #background-status:not(:empty) { position:absolute; top:0; right:calc(100% + 6px); margin:0; white-space:nowrap; }
 #reset-view { position: absolute; top: 8px; right: 8px; }
+.solar-scene-controls { position: absolute; top: 8px; right: 8px; display: flex; gap: 6px; }
+.solar-scene-controls #reset-view { position: static; }
+.solar-scene-controls label { display: flex; align-items: center; gap: 5px; padding: 6px; border: 1px solid #557074; border-radius: 6px; background: #1b2b33; color: #edf3f7; font: 12px system-ui, sans-serif; cursor: pointer; }
+.solar-scene-controls input { margin: 0; }
 [data-hide-controls] :is(#preview-background, #reset-view) { display: none; }
 #subsystem-status { position: absolute; top: 24%; left: 50%; transform: translateX(-50%); margin: 0; padding: 4px 8px; border-radius: 4px; background: #101c26; color: #edf3f7; font: 12px system-ui, sans-serif; pointer-events: none; }
 #background-select, #reset-view { padding: 6px 10px; border: 1px solid #557074; border-radius: 6px; background: #1b2b33; color: #edf3f7; font: 12px system-ui, sans-serif; cursor: pointer; }

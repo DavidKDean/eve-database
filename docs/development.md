@@ -2,6 +2,12 @@
 
 [Documentation index](README.md)
 
+## Browser release checks
+
+After `npm ci`, run `node scripts/browser-models.js` and then `npm run test:browser -- --isolated-models` to reproduce the Windows release checks in Chrome. The first command downloads about 454 MiB into `.build/browser-models` on an empty cache. It verifies the pinned index and each file's SHA-256 and reuses verified files on later runs. The browser suite checks the cache offline and excludes the workspace resource library and EVE client.
+
+If a new preview requests a missing file, look up the reported key in `assets/ships/ship_preview/resources.json`, add its resource name to `scripts/browser-models.txt`, and run both commands again. Include dependencies requested during short-lived views, such as moons loaded while navigating between planets.
+
 ## Start the app
 
 1. Install Node.js 22.12 or later, including npm.
@@ -12,6 +18,8 @@ Run `npm run bundle:startup` to test the [bundled startup page](http://127.0.0.1
 
 Both commands load the workspace source. Reload the browser after frontend edits. Restart the local browser command after changes to the server or its list of allowed frontend scripts.
 
+Solar System View loads the selected system’s shard on demand. To regenerate the shards, run `node scripts/data/update-solar-systems.js <sde-directory>` with the `mapStars`, `mapSolarSystems`, `mapPlanets`, `mapMoons`, `mapAsteroidBelts`, `mapStargates`, `npcStations`, `npcCorporations`, and `stationOperations` JSON Lines tables from one CCP SDE release. The initial data uses release `20261217T111834Z`. Orbit circles use the projected static object positions. [CCP Static Data documentation](https://developers.eveonline.com/docs/services/static-data/)
+
 On Windows, the workspace browser profile uses `%LOCALAPPDATA%\EVE Database\browser`. Its default model packs folder is `model-packs` inside that profile.
 
 Run `npm run build:win` to create Setup, its block map, and `latest.yml` in `dist/v<version>/`. The build verifies the installer before replacing the same version or removing recognized older distributions. A failed build leaves the previous distribution available. Keep the app ID, package name and installation directory stable across releases.
@@ -20,7 +28,9 @@ For a hosted build, use `npm run build:win -- --config.publish.provider=generic 
 
 The [Windows release workflow](../.github/workflows/windows-release.yml) builds and publishes updates to [GitHub Releases](https://github.com/DavidKDean/eve-database/releases). Update the version in `package.json` and `package-lock.json`, commit it, then push a matching stable tag such as `v1.0.3`. The workflow runs the fitting regression, verifies the installer against `latest.yml`, and publishes Setup, its block map, and the manifest. An annotated Git tag supplies the release notes. Running the workflow manually builds and verifies the files without publishing.
 
-The [model packs release](https://github.com/DavidKDean/eve-database/releases/tag/models-v1) is managed separately and can be reused across app versions.
+Use an increasing integer for each model release. Verify [offline coverage](3d-viewer.md#auditing-offline-coverage), then publish the desktop archives, `manifest.json` and `model-pack-index-v<version>.json.gz` together under `models-v<version>`. The updater reads byte ranges from the exact uncompressed tar files used to generate the index. Keep published assets immutable and the app release marked Latest.
+
+When raising the app’s bundled minimum version, copy the manifest to `js/model-packs-v<version>.json`, copy the compressed index into `js/` and update the import in `js/model-pack-updates.js`. Publish the model assets first. Keep older releases available for earlier installers.
 
 If publishing a tag fails before the release is created, run **Windows release** from `main` with the existing tag in the **release_tag** field. The workflow checks out and verifies that tag before publishing.
 

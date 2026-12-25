@@ -53,8 +53,15 @@ jobs:
 
       - run: npm ci
       - run: node scripts/data/check-fitting-dogma.js
+      - name: Cache browser test models
+        uses: actions/cache@v4
+        with:
+          path: .build/browser-models
+          key: browser-models-${{ hashFiles('scripts/browser-models.txt', 'js/model-packs-v*.json', 'assets/ships/ship_preview/resources.json') }}
+      - name: Prepare verified 3D test assets
+        run: node scripts/browser-models.js
       - name: Run Chrome regressions
-        run: npm run test:browser
+        run: npm run test:browser -- --isolated-models
       - run: npm run build:win
 
       - name: Confirm versioned release assets

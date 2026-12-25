@@ -8,14 +8,16 @@ function renderSkillBrowser() {
         <h2 id="skill-browser-title" tabindex="-1">Skills</h2>
         ${activeCharacterRanks ? '' : renderConnectCharacterButton()}
       </div>
-      <div class="skill-category-grid" role="group" aria-label="Skill categories">
-        ${[...categories.values()].map(({ id, name, icon, skills }) => `
-          <button type="button" class="skill-category" data-skill-category="${escapeHtml(id)}"
-            aria-controls="skill-category-results" aria-pressed="false">
-            ${icon ? `<span class="skill-category-icon" aria-hidden="true"><img src="${escapeHtml(localArtwork(icon))}" alt=""></span>` : ''}
-            <span class="skill-category-name">${escapeHtml(name)}</span>
-            <span class="skill-category-count">${skills.length}</span>
-          </button>`).join('')}
+      <div class="skill-category-scroll">
+        <div class="skill-category-grid" role="group" aria-label="Skill categories">
+          ${[...categories.values()].map(({ id, name, icon, skills }) => `
+            <button type="button" class="skill-category" data-skill-category="${escapeHtml(id)}"
+              aria-controls="skill-category-results" aria-pressed="false">
+              ${icon ? `<span class="skill-category-icon" aria-hidden="true"><img src="${escapeHtml(localArtwork(icon))}" alt=""></span>` : ''}
+              <span class="skill-category-name">${escapeHtml(name)}</span>
+              <span class="skill-category-count">${skills.length}</span>
+            </button>`).join('')}
+        </div>
       </div>
       <section class="skill-browser-section" aria-labelledby="skill-results-heading">
         <h3 id="skill-results-heading" aria-live="polite"></h3>

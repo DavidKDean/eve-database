@@ -111,10 +111,13 @@ async function applyShipSnapshot(image, id) {
   }
 }
 
-function warmShipPreviewEngine(home) {
-  if (location.protocol === 'file:' || typeof Element.prototype.moveBefore !== 'function') return;
+// Home only caches scripts. Start the 3D engine once the user browses ships.
+let shipEnginePreloaded = false;
+function warmShipPreviewEngine(catalog) {
+  if (shipEnginePreloaded || location.protocol === 'file:' || typeof Element.prototype.moveBefore !== 'function') return;
   const warmEngine = () => {
-    if (home.hidden || home.dataset.view !== 'home') return;
+    if (shipEnginePreloaded || catalog.hidden || document.hidden) return;
+    shipEnginePreloaded = true;
     const frame = document.createElement('iframe');
     frame.id = 'ship-engine-preload';
     frame.className = 'ship-model-warmup';
@@ -124,20 +127,10 @@ function warmShipPreviewEngine(home) {
     frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
     frame.src = shipPreviewDirectory + 'index.html?warm=1';
     document.body.append(frame);
-    // Keep the initial launch fast without parking a WebGL context on Home.
     setTimeout(() => document.getElementById('ship-engine-preload')?.remove(), 30_000);
   };
-  // Downloads started in the head. Give Home a paint before running the engine.
-  if (window.PerformanceObserver?.supportedEntryTypes?.includes('paint')) {
-    const paints = new PerformanceObserver(list => {
-      if (!list.getEntries().some(entry => entry.name === 'first-contentful-paint')) return;
-      paints.disconnect();
-      warmEngine();
-    });
-    paints.observe({ type: 'paint', buffered: true });
-  } else {
-    requestAnimationFrame(() => requestAnimationFrame(warmEngine));
-  }
+  if (window.requestIdleCallback) requestIdleCallback(warmEngine);
+  else requestAnimationFrame(() => requestAnimationFrame(warmEngine));
 }
 
 function updateTenguPreview(frame, subsystems) {
@@ -228,7 +221,21 @@ function openShipClientPreview(anchor, ship, signal, fitting, previewUrl = shipP
     };
     const onMessage = event => {
       if (event.source !== frame.contentWindow || event.origin !== url.origin) return;
-      if (event.data === 'ship-preview-ready') {
+      if (event.data === 'ship-preview-layout') {
+        const info = art.querySelector('.ship-info-overlay');
+        const visuals = art.querySelector('.ship-visual-overlay');
+        if (!info || !visuals) return;
+        // The desktop preview runs on a separate origin and cannot read the page layout.
+        const layout = new ResizeObserver(() => {
+          const rect = frame.getBoundingClientRect();
+          if (!rect.width) return;
+          const left = info.getBoundingClientRect().right - rect.left;
+          const right = rect.right - visuals.getBoundingClientRect().left;
+          frame.contentWindow.postMessage({ type: 'ship-preview-layout', left, right }, url.origin);
+        });
+        for (const element of [frame, info, visuals]) layout.observe(element);
+        signal.addEventListener('abort', () => layout.disconnect(), { once: true });
+      } else if (event.data === 'ship-preview-ready') {
         frame.inert = false;
         if (snapshot) void snapshot.then(image => {
           if (signal.aborted || !frame.isConnected) return;
@@ -309,7 +316,6 @@ function closeShipModel() {
 async function showDefaultShipModel(art, ship, openedAt, fitting = false, skinPicker, { lifetime, hideControls, circular } = {}) {
   const status = art.querySelector('.ship-model-status');
   if (!status?.isConnected || lifetime?.aborted) return;
-  const controlsHint = 'Left-drag to rotate · Right-drag to pan · Scroll to zoom';
   if (!window.eveDesktop && location.protocol === 'file:') {
     status.textContent = '3D view unavailable';
     return;
@@ -341,40 +347,40 @@ async function showDefaultShipModel(art, ship, openedAt, fitting = false, skinPi
     }
     const preview = await openShipClientPreview(status, ship, signal, fitting, desktopLoad?.url, { hideControls, circular });
     signal.throwIfAborted();
-    status.textContent = controlsHint;
+    status.textContent = '';
     if (skinPicker) {
       const previewOrigin = new URL(preview.src).origin;
-      const buttons = [...skinPicker.querySelectorAll('button[data-ship-skin]')];
       const select = skinPicker.matches('select') ? skinPicker : null;
+      const buttons = skinPicker.querySelectorAll('button[data-ship-skin]');
       let requestedSkinId = '';
-      const selectSkin = skinId => {
-        if (select) select.value = skinId;
-        for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.shipSkin === skinId));
-      };
-      const requestSkin = skinId => {
-        if (skinId === requestedSkinId) return;
+      function selectSkin(skinId) {
         requestedSkinId = skinId;
+        if (select) select.value = skinId;
+        for (const button of buttons) {
+          button.setAttribute('aria-pressed', String(button.dataset.shipSkin === skinId));
+        }
+      }
+      function requestSkin(skinId) {
+        if (skinId === requestedSkinId) return;
         selectSkin(skinId);
         status.textContent = 'Applying SKIN…';
         preview.contentWindow.postMessage({ type: 'ship-preview-skin', skinId }, previewOrigin);
-      };
-      window.addEventListener('message', event => {
-        if (event.source !== preview.contentWindow || event.origin !== previewOrigin ||
-            event.data?.type !== 'ship-preview-skin-result' || event.data.skinId !== requestedSkinId) return;
-        requestedSkinId = event.data.activeSkinId;
-        selectSkin(requestedSkinId);
-        status.textContent = event.data.ok ? controlsHint : 'SKIN preview unavailable.';
-      }, { signal });
+      }
       if (select) {
         select.addEventListener('change', () => requestSkin(select.value), { signal });
         select.disabled = false;
       } else {
-        skinPicker.addEventListener('click', event => {
-          const button = event.target.closest('button[data-ship-skin]');
-          if (button) requestSkin(button.dataset.shipSkin);
-        }, { signal });
-        for (const button of buttons) button.disabled = button.hasAttribute('data-skin-unavailable');
+        for (const button of buttons) {
+          button.disabled = button.hasAttribute('data-skin-unavailable');
+          button.addEventListener('click', () => requestSkin(button.dataset.shipSkin), { signal });
+        }
       }
+      window.addEventListener('message', event => {
+        if (event.source !== preview.contentWindow || event.origin !== previewOrigin ||
+            event.data?.type !== 'ship-preview-skin-result' || event.data.skinId !== requestedSkinId) return;
+        selectSkin(event.data.activeSkinId);
+        status.textContent = event.data.ok ? '' : 'SKIN preview unavailable.';
+      }, { signal });
     }
     const timingName = ship.id + '-page-to-hull';
     performance.clearMeasures(timingName);

@@ -105,6 +105,39 @@ function shipCharacteristic(name, description) {
 }
 
 const shipAttributeDescriptions = {
+  "frigate escape bay": "The number of frigates this ship can carry as escape vessels.",
+  "remote capacitor transmitter impedance": "Reduces the energy this ship receives from remote capacitor transmitters.",
+  "remote electronic assistance impedance": "Reduces the effectiveness of friendly electronic assistance, such as remote sensor boosters.",
+  "remote logistics impedance": "Reduces the effectiveness of incoming remote shield, armor and hull repairs.",
+  "target painter resistance": "Reduces the increase in signature radius caused by target painters.",
+  "fleet hangar capacity": "The volume of cargo the ship can share with other pilots through its fleet hangar.",
+  "ship maintenance bay capacity": "The total volume of assembled ships this bay can carry.",
+  "maximum jump clones": "The number of jump clones this ship can store.",
+  "jump portal activation cost": "The capacitor energy needed to activate a jump portal.",
+  "fighter hangar capacity": "The total volume available for storing fighters.",
+  "launch tubes": "The number of fighter squadrons the ship can deploy at once.",
+  "light fighter squadrons": "The maximum number of light fighter squadrons the ship can deploy at once.",
+  "support fighter squadrons": "The maximum number of support fighter squadrons the ship can deploy at once.",
+  "heavy fighter squadrons": "The maximum number of heavy fighter squadrons the ship can deploy at once.",
+  "recloner consumption type": "The type of fuel block used by this ship’s tactical capsuleer recloner.",
+  "conduit jump consumption amount": "The number of fuel units consumed by a conduit jump.",
+  "conduit jump passenger count": "The maximum number of passengers the ship can take along on a conduit jump.",
+  "cargo scan resistance": "The chance that a cargo scan will fail to reveal this ship’s cargo.",
+  "ecm resistance": "Reduces the effectiveness of hostile electronic countermeasures that jam targeting.",
+  "mining hold": "The total volume that can be stored in the mining hold.",
+  "gas hold": "The total volume that can be stored in the gas hold.",
+  "mineral hold": "The total volume that can be stored in the mineral hold.",
+  "ammo hold": "The total volume of charges that can be stored in the ship's ammo hold.",
+  "command center hold": "The total volume that can be stored in the command center hold.",
+  "planetary commodities hold": "The total volume that can be stored in the planetary commodities hold.",
+  "quafe hold": "The volume of cargo the ship can store in its quafe hold.",
+  "corpse hold": "The total volume of corpses that can be stored in the ship's corpse hold.",
+  "booster hold": "The total volume of pharmaceuticals that can be stored in the ship's booster hold.",
+  "subsystem hold": "The total volume of subsystems that can be stored in the ship's subsystem hold.",
+  "ice hold": "The total volume that can be stored in the ice hold.",
+  "mobile depot hold": "The total volume of mobile depots that can be stored in the ship's mobile depot hold.",
+  "colony resources hold": "The total volume of infrastructure related items that can be stored in the ship's infrastructure hold.",
+  "expedition hold": "The volume of cargo the ship can store in its expedition hold.",
   'shield capacity': 'The ship’s maximum shield hitpoints. Shields recharge naturally, and modules can restore them faster.',
   'shield recharge time': 'The time it takes the shield to recharge fully.',
   'armor hitpoints': 'The ship’s maximum armor hitpoints. Armor can be repaired by modules or station services.',
@@ -213,6 +246,8 @@ function makeVariantShip(ship) {
   // Use additionalAttributeGroups for extra sections such as Inventory or
   // Electronic Resistances when the ship's in-game information panel provides them.
   const attributeExtras = ship.attributeExtras || {};
+  const [rigCount, rigSize] = String(rig).split(' ');
+  const rigRow = rigSize ? [rigSize[0].toUpperCase() + rigSize.slice(1) + ' Rig Slots', rigCount] : ['Rig slots', rig];
   const addRows = (group, rows) => [...rows, ...(attributeExtras[group] || [])];
   return {
     id: ship.id, name: ship.name, faction: ship.faction || 'Amarr Empire', class: 'Frigate', subgroup: ship.subgroup, catalogIcon: ship.catalogIcon,
@@ -224,14 +259,15 @@ function makeVariantShip(ship) {
       bonuses: ship.bonuses, bonusHeading: ship.bonusHeading, bonusGroups: ship.bonusGroups, characteristics: ship.characteristics, requiredSkills: ship.requiredSkills, trainingTime: ship.trainingTime, variations: ship.variations, masteryTiers: ship.masteryTiers,
       quick: [['High slots', String(high)], ['Medium slots', String(medium)], ['Low slots', String(low)], ['Long axis', ship.longAxis || '—']],
       attributes: [
-        { group: 'Fittings', values: addRows('Fittings', [['Powergrid', pg], ['CPU', cpu], ['Capacitor', cap], ['High slots', String(high)], ['Launcher hardpoints', String(launchers)], ['Turret hardpoints', String(turrets)], ['Medium slots', String(medium)], ['Low slots', String(low)], ['Rig slots', rig], ['Calibration', calibration]]) },
-        { group: 'Navigation', values: addRows('Navigation', [['Maximum velocity', velocity], ['Inertia modifier', inertia], ['Warp speed', warp], ['Align Time', align]]) },
+        { group: 'Fitting', values: addRows('Fitting', [['Powergrid Output', pg], ['CPU Output', cpu], ['High slots', String(high)], ['Launcher hardpoints', String(launchers)], ['Turret hardpoints', String(turrets)], ['Medium slots', String(medium)], ['Low slots', String(low)], rigRow, ['Calibration', calibration]]) },
+        { group: 'Navigation', values: addRows('Navigation', [['Maximum velocity', velocity], ['Mass', mass], ['Inertia modifier', inertia], ['Ship Warp Speed', warp], ['Align Time', align]]) },
         { group: 'Drones', values: addRows('Drones', [['Drone capacity', droneCapacity], ['Drone bandwidth', droneBandwidth]]) },
         { group: 'Targeting', values: addRows('Targeting', [['Maximum target range', targetRange], ['Max locked targets', maxTargets], ['Sensor strength', sensor], ['Signature radius', signature], ['Scan resolution', scanResolution]]) },
-        { group: 'Structure', values: addRows('Structure', [['Structure hitpoints', structureHp], ['Mass', mass], ...(ship.structureExtras || [])]) },
+        { group: 'Structure', values: addRows('Structure', [['Structure hitpoints', structureHp], ...(ship.structureExtras || [])]) },
         { group: 'Inventory', values: addRows('Inventory', [['Volume', volume], ['Capacity', cargo]]) },
         { group: 'Armor', values: addRows('Armor', [['Armor hitpoints', armorHp], ...resistanceValues(armorResists)]) },
-        { group: 'Shield', values: addRows('Shield', [['Shield capacity', shieldHp], ...resistanceValues(shieldResists)]) },
+        { group: 'Shield', values: [...addRows('Shield', [['Shield capacity', shieldHp]]), ...resistanceValues(shieldResists)] },
+        { group: 'Capacitor', values: addRows('Capacitor', [['Capacitor Capacity', cap]]) },
         ...(ship.additionalAttributeGroups || [])
       ],
       summary: Array.isArray(ship.summary) ? ship.summary : [ship.summary], skills,

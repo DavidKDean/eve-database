@@ -451,13 +451,15 @@ window.sdeShipData = {
     }
   }
 })();
-(() => {
-  const labels = ["Shield","Shield capacity","Shield recharge time","EM resistance","Thermal resistance","Kinetic resistance","Explosive resistance","EHP","Armor","Armor hitpoints","Structure","Structure hitpoints","Capacitor","Capacitor Capacity","Capacitor recharge time","Navigation","Maximum velocity","Mass","Inertia modifier","Ansiblex activation cost","Ship Warp Speed","Align Time","Targeting","Maximum target range","Max locked targets","Signature radius","Scan resolution","Maximum directional scan range","Sensor strength","Drones","Drone Capacity","Drone Bandwidth","Inventory","Volume","Capacity","Electronic Resistances","Capacitor Warfare Resistance","Sensor Warfare Resistance","Stasis Webifier Resistance","Weapon Disruption Resistance","Fitting","CPU Output","Powergrid Output","Calibration","Turret Hardpoints","Launcher Hardpoints","High Power Slots","Medium Power Slots","Low Power Slots","Small Rig Slots","Medium Rig Slots","Large Rig Slots","Remote Electronic Assistance Impedance","Remote Logistics Impedance","Target Painter Resistance","Shared Facilities","Fleet Hangar Capacity","Ship Maintenance Bay Capacity","Maximum Jump Clones","Jump Drive Systems","Jump Drive Capacitor Need","Maximum Jump Range","Jump Drive Fuel Need","Jump Drive Consumption Amount","Jump Portal Activation Cost","Fuel Bay Capacity","X-Large Rig Slots"];
-  window.eveShipAttributeShardCount = 16;
-  window.eveShipAttributeShards = Object.create(null);
-  window.readSdeShipAttributes = typeId => window.eveShipAttributeShards[typeId % 16]?.[typeId]?.map(([group, entries, header]) => ({
+window.eveShipAttributeShardCount = 16;
+window.eveShipAttributeShards = Object.create(null);
+window.readSdeShipAttributes = typeId => {
+  const shard = window.eveShipAttributeShards[typeId % window.eveShipAttributeShardCount];
+  if (!shard) return;
+  const { labels, rows } = shard;
+  return rows[typeId]?.map(([group, entries, header]) => ({
     group: labels[group],
     values: entries.map(([label, ...fields]) => [labels[label], ...fields]),
     ...(header && { headerStat: { label: labels[header[0]], value: header[1] } })
   }));
-})();
+};

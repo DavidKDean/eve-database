@@ -277,11 +277,22 @@ function statsFor(type) {
       value: (hp / average).toLocaleString('en-US', { maximumFractionDigits: 2 })
     });
   }
+  const holds = [
+    ['Mining Hold', 'generalMiningHoldCapacity'], ['Gas Hold', 'specialGasHoldCapacity'],
+    ['Mineral Hold', 'specialMineralHoldCapacity'], ['Ammo Hold', 'specialAmmoHoldCapacity'],
+    ['Command Center Hold', 'specialCommandCenterHoldCapacity'], ['Planetary Commodities Hold', 'specialPlanetaryCommoditiesHoldCapacity'],
+    ['Quafe Hold', 'specialQuafeHoldCapacity'], ['Corpse Hold', 'specialCorpseHoldCapacity'],
+    ['Booster Hold', 'specialBoosterHoldCapacity'], ['Subsystem Hold', 'specialSubsystemHoldCapacity'],
+    ['Ice Hold', 'specialIceHoldCapacity'], ['Mobile Depot Hold', 'specialMobileDepotHoldCapacity'],
+    ['Colony Resources Hold', 'specialColonyResourcesHoldCapacity'], ['Expedition Hold', 'specialExpeditionHoldCapacity']
+  ].flatMap(([label, key]) => positiveRow(label, key, 'm³'));
   const groups = [
     ['Shield', [...row('Shield capacity', 'shieldCapacity', 'HP'), ...text('Shield recharge time', duration('shieldRechargeRate'), 'shieldRechargeRate'), ...resists('shield')]],
     ['Armor', [...row('Armor hitpoints', 'armorHP', 'HP'), ...resists('armor')]],
     ['Structure', [...row('Structure hitpoints', 'hp', 'HP'), ...resists('')]],
-    ['Capacitor', [...row('Capacitor Capacity', 'capacitorCapacity', 'GJ'), ...text('Capacitor recharge time', duration('rechargeRate'), 'rechargeRate')]],
+    ['Capacitor', [...row('Capacitor Capacity', 'capacitorCapacity', 'GJ'), ...text('Capacitor recharge time', duration('rechargeRate'), 'rechargeRate'),
+      ...text('Remote Capacitor Transmitter Impedance', attrs.has('remoteCapacitorImpedance')
+        ? resistance(attrs.get('remoteCapacitorImpedance')) : undefined, 'remoteCapacitorImpedance')]],
     ['Navigation', [...row('Maximum velocity', 'maxVelocity', 'm/sec'), ...text('Mass', Number.isFinite(type.mass) ? format(type.mass, 'kg') : undefined, 'mass'),
       ...row('Inertia modifier', 'agility', '×'), ...row('Ansiblex activation cost', 'baseJumpBridgeCapacitorCost', 'GJ'),
       ...row('Ship Warp Speed', 'warpSpeedMultiplier', 'AU/s', value => value * (attrs.get('baseWarpSpeed') ?? 1))]],
@@ -289,12 +300,19 @@ function statsFor(type) {
       ...row('Max locked targets', 'maxLockedTargets'), ...row('Signature radius', 'signatureRadius', 'm'),
       ...row('Scan resolution', 'scanResolution', 'mm'), ...row('Maximum directional scan range', 'maxDirectionalScanRange', 'AU', value => value / 149597870700),
       ...text('Sensor strength', sensor || undefined)]],
-    ['Drones', [...row('Drone Capacity', 'droneCapacity', 'm³'), ...row('Drone Bandwidth', 'droneBandwidth', 'Mbit/sec')]],
+    ['Drones', [...row('Drone Capacity', 'droneCapacity', 'm³'), ...row('Drone Bandwidth', 'droneBandwidth', 'Mbit/sec'),
+      ...positiveRow('Fighter Hangar Capacity', 'fighterCapacity', 'm³'), ...positiveRow('Launch Tubes', 'fighterTubes'),
+      ...positiveRow('Light Fighter Squadrons', 'fighterLightSlots'), ...positiveRow('Support Fighter Squadrons', 'fighterSupportSlots'),
+      ...positiveRow('Heavy Fighter Squadrons', 'fighterHeavySlots')]],
     ['Inventory', [...text('Volume', Number.isFinite(type.volume) ? format(type.volume, 'm³') +
       (type.packagedVolume ? ` (${format(type.packagedVolume, 'm³')} Packaged)` : '') : undefined, 'volume'),
       ...text('Capacity', Number.isFinite(type.capacity) ? format(type.capacity, 'm³') : undefined, 'capacity'),
-      ...(hasJumpDrive ? [] : fuelBay)]],
-    ['Electronic Resistances', [['Remote Electronic Assistance Impedance', 'remoteAssistanceImpedance'],
+      ...(hasJumpDrive ? [] : fuelBay), ...holds, ...positiveRow('Frigate Escape Bay', 'frigateEscapeBayCapacity'),
+      ...text('Cargo Scan Resistance', attrs.get('cargoScanResistance') > 0
+        ? format(attrs.get('cargoScanResistance') * 100) + '%' : undefined, 'cargoScanResistance')]],
+    ['Electronic Resistances', [
+      ['Remote Electronic Assistance Impedance', 'remoteAssistanceImpedance'],
+      ['ECM Resistance', 'ECMResistance'],
       ['Remote Logistics Impedance', 'remoteRepairImpedance'],
       ['Capacitor Warfare Resistance', 'energyWarfareResistance'],
       ['Sensor Warfare Resistance', 'sensorDampenerResistance'], ['Stasis Webifier Resistance', 'stasisWebifierResistance'],
@@ -304,7 +322,8 @@ function statsFor(type) {
     ['Shared Facilities', [
       ...positiveRow('Fleet Hangar Capacity', 'fleetHangarCapacity', 'm³'),
       ...positiveRow('Ship Maintenance Bay Capacity', 'shipMaintenanceBayCapacity', 'm³'),
-      ...positiveRow('Maximum Jump Clones', 'maxJumpClones')
+      ...positiveRow('Maximum Jump Clones', 'maxJumpClones'),
+      ...text('Recloner Consumption Type', types.get(attrs.get('reclonerFuelType'))?.name?.en, 'reclonerFuelType')
     ]],
     ['Jump Drive Systems', [
       ...text('Jump Drive Capacitor Need', attrs.get('jumpDriveCapacitorNeed') > 0
@@ -313,6 +332,8 @@ function statsFor(type) {
       ...text('Jump Drive Fuel Need', types.get(attrs.get('jumpDriveConsumptionType'))?.name?.en, 'jumpDriveConsumptionType'),
       ...positiveRow('Jump Drive Consumption Amount', 'jumpDriveConsumptionAmount', 'units'),
       ...positiveRow('Jump Portal Activation Cost', 'jumpPortalCapacitorNeed', 'GJ'),
+      ...positiveRow('Conduit Jump Consumption Amount', 'conduitJumpDriveConsumptionAmount', 'units'),
+      ...positiveRow('Conduit Jump Passenger Count', 'conduitJumpPassengerCount'),
       ...(hasJumpDrive ? fuelBay : [])
     ]],
     ['Fitting', [...row('CPU Output', 'cpuOutput', 'tf'), ...row('Powergrid Output', 'powerOutput', 'MW'),

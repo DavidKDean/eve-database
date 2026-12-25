@@ -10,6 +10,8 @@ const bundledClientId = 'e745ac84d8dd4564b53daf0b25087706';
 const redirect = new URL('http://127.0.0.1:47653/eve/callback');
 const scopes = ['esi-skills.read_skills.v1', 'esi-skills.read_skillqueue.v1'];
 const fittingReadScope = 'esi-fittings.read_fittings.v1';
+const locationReadScope = 'esi-location.read_location.v1';
+const waypointWriteScope = 'esi-ui.write_waypoint.v1';
 const fittingWriteScope = 'esi-fittings.write_fittings.v1';
 const implantReadScope = 'esi-clones.read_implants.v1';
 const attributeNames = ['intelligence', 'memory', 'perception', 'willpower', 'charisma'];
@@ -36,7 +38,7 @@ async function requestJson(url, options = {}) {
     throw new CharacterError('EVE Online is limiting requests. Try again in a few minutes.');
   }
   if (response.status === 401 || response.status === 403) {
-    throw new CharacterError('EVE Online denied access. Connect the character again and approve the skill permissions.');
+    throw new CharacterError('EVE Online denied access. Connect the character again and approve the requested permissions.');
   }
   if (!response.ok) {
     const error = await response.json().catch(() => null);
@@ -86,7 +88,8 @@ async function verifyCharacter(token, clientId, metadata) {
     throw new CharacterError('EVE sign-in could not be verified. Check the app setup and approve both skill permissions.');
   }
   return { id, canReadFittings: granted.includes(fittingReadScope), canWriteFittings: granted.includes(fittingWriteScope),
-    canReadImplants: granted.includes(implantReadScope) };
+    canReadImplants: granted.includes(implantReadScope), canReadLocation: granted.includes(locationReadScope),
+    canWriteWaypoints: granted.includes(waypointWriteScope) };
 }
 
 async function exchangeToken(clientId, parameters) {
@@ -285,7 +288,7 @@ function registerCharacterProfiles(isAppFrame) {
     }
   }
 
-  async function connect({ clientId, expectedPilotId }, launch) {
+  async function connect({ clientId, expectedPilotId, requestWaypoints, requestLocation }, launch) {
     if (typeof clientId !== 'string' || !/^[a-z\d]{32}$/i.test(clientId)) {
       throw new CharacterError('EVE sign-in is unavailable. The configured Client ID is invalid.');
     }
@@ -302,6 +305,9 @@ function registerCharacterProfiles(isAppFrame) {
       const metadata = await getSsoMetadata();
       const url = new URL(metadata.authorization_endpoint);
       const requestedScopes = [...scopes, implantReadScope, fittingReadScope, fittingWriteScope];
+      const linked = store.characters.find(item => item.profile.id === expectedPilotId);
+      if (requestWaypoints === true || linked?.profile.canWriteWaypoints) requestedScopes.push(waypointWriteScope);
+      if (requestLocation === true || linked?.profile.canReadLocation) requestedScopes.push(locationReadScope);
       url.search = new URLSearchParams({
         response_type: 'code', client_id: clientId, redirect_uri: redirect.href, scope: requestedScopes.join(' '), state,
         code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256'
@@ -317,11 +323,18 @@ function registerCharacterProfiles(isAppFrame) {
       if (!token.canReadFittings || !token.canWriteFittings || !token.canReadImplants) {
         throw new CharacterError('Approve active implant access and read and write access to saved fittings in EVE.');
       }
+      if (requestWaypoints === true && !token.canWriteWaypoints) {
+        throw new CharacterError('Approve autopilot waypoint access for this pilot in EVE.');
+      }
+      if (requestLocation === true && !token.canReadLocation) {
+        throw new CharacterError('Approve location access for this pilot in EVE.');
+      }
+      locationSession = undefined;
       const previous = store.characters.find(character => character.profile.id === token.id);
       const profile = await fetchCharacter(token.id, token.accessToken, previous?.profile, token.canReadImplants);
       const character = {
         clientId, refreshToken: await encrypt(token.refreshToken),
-        profile: { ...profile, canReadFittings: token.canReadFittings, canWriteFittings: token.canWriteFittings }
+        profile: { ...profile, canReadFittings: token.canReadFittings, canWriteFittings: token.canWriteFittings, canWriteWaypoints: token.canWriteWaypoints, canReadLocation: token.canReadLocation }
       };
       const next = { clientId, characters: [
         ...store.characters.filter(item => item.profile.id !== token.id), character
@@ -351,10 +364,43 @@ function registerCharacterProfiles(isAppFrame) {
     return { store, character, token };
   }
 
+  // Read public station names locally, once, on the first docked location.
+  let stationNames;
+  async function stationLabel(id) {
+    stationNames ??= fs.readFile(path.join(__dirname, '../data/station-names.json'), 'utf8')
+      .then(JSON.parse).catch(() => ({}));
+    return (await stationNames)[id] || 'Station ' + id;
+  }
+
+  // Keep credentials in the main process and never save the pilot’s location.
+  let locationSession;
+  async function pilotLocation(id) {
+    if (typeof id !== 'string' || !/^\d+$/.test(id)) throw new CharacterError('Choose a linked pilot.');
+    if (!locationSession || locationSession.id !== id || Date.now() >= locationSession.until) {
+      await exclusive(async () => {
+        const store = await load();
+        if (!store.characters.some(item => item.profile.id === id && item.profile.canReadLocation)) {
+          throw new CharacterError('Approve location access for this pilot in EVE.');
+        }
+        const { token } = await renewCharacterSession(id);
+        if (!token.canReadLocation) throw new CharacterError('Reconnect this pilot to approve location access.');
+        locationSession = { id, accessToken: token.accessToken, until: Date.now() + 180000 };
+      });
+    }
+    const session = locationSession;
+    const location = await esiRequest(`/characters/${id}/location`, { accessToken: session.accessToken });
+    const stationId = location.station_id;
+    return {
+      systemId: location.solar_system_id,
+      stationName: stationId ? await stationLabel(stationId) : null,
+      inStructure: Boolean(location.structure_id)
+    };
+  }
+
   async function refresh(id) {
     const { store, character, token } = await renewCharacterSession(id);
     const snapshot = await fetchCharacter(id, token.accessToken, character.profile, token.canReadImplants);
-    const profile = { ...snapshot, canReadFittings: token.canReadFittings, canWriteFittings: token.canWriteFittings };
+    const profile = { ...snapshot, canReadFittings: token.canReadFittings, canWriteFittings: token.canWriteFittings, canWriteWaypoints: token.canWriteWaypoints, canReadLocation: token.canReadLocation };
     const next = { ...store, characters: store.characters.map(item => item === character ? { ...item, profile } : item) };
     await save(next);
     return displayState(next);
@@ -429,27 +475,47 @@ function registerCharacterProfiles(isAppFrame) {
     return true;
   }
 
+  async function sendRoute({ id, systemIds, mode } = {}) {
+    if (typeof id !== 'string' || !/^\d+$/.test(id) || !['append', 'replace'].includes(mode) ||
+        !Array.isArray(systemIds) || !systemIds.length || systemIds.length > 256 ||
+        !Array.from(systemIds).every(value => Number.isInteger(value) && value >= 30000000 && value < 33000000)) {
+      throw new CharacterError('Choose a pilot, a route mode and between 1 and 256 solar systems.');
+    }
+    const { token } = await renewCharacterSession(id);
+    if (!token.canWriteWaypoints) throw new CharacterError('Reconnect this pilot to approve waypoint access.');
+    // ESI accepts one stop per request. Preserve order and clear only on the first write.
+    for (const [index, destination] of systemIds.entries()) {
+      const query = new URLSearchParams({
+        destination_id: String(destination), add_to_beginning: 'false',
+        clear_other_waypoints: String(mode === 'replace' && index === 0)
+      });
+      try {
+        await esiRequest(`/ui/autopilot/waypoint?${query}`, { accessToken: token.accessToken, method: 'POST' });
+      } catch (error) {
+        const reason = error instanceof CharacterError ? error.message : 'No confirmation from EVE.';
+        throw new CharacterError(`EVE confirmed ${index} of ${systemIds.length} stops. ${reason} Check the in-game route before retrying.`);
+      }
+    }
+    return { sent: systemIds.length };
+  }
+
   const handlers = {
     load: async () => displayState(await load()),
     connect: (options, launch = link => shell.openExternal(link)) => exclusive(() => connect(options, launch)),
     cancel: () => authorization?.abort(),
     refresh: id => exclusive(() => refresh(id)),
+    'pilot-location': pilotLocation,
+    'send-route': route => exclusive(() => sendRoute(route)),
     'list-fittings': id => exclusive(() => listFittings(id)),
     'save-fitting': fit => exclusive(() => saveFitting(fit)),
     'delete-fitting': fit => exclusive(() => deleteFitting(fit)),
     disconnect: id => exclusive(async () => {
+      if (locationSession?.id === id) locationSession = undefined;
       const store = await load();
       const next = { ...store, characters: store.characters.filter(item => item.profile.id !== id) };
       await save(next);
       return displayState(next);
-    }),
-    lookup: async name => {
-      if (typeof name !== 'string' || !name.trim() || name.length > 64) throw new CharacterError('Enter a pilot name.');
-      const match = (await esiRequest('/universe/ids', { names: [name.trim()] })).characters?.[0];
-      if (!match) throw new CharacterError('No pilot found with that exact name.');
-      const details = await esiRequest(`/characters/${match.id}`);
-      return publicProfile(String(match.id), details, await resolveNames([details.corporation_id, details.alliance_id]));
-    }
+    })
   };
 
   async function run(name, argument, launch) {

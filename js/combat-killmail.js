@@ -129,7 +129,8 @@ function startKillmailModel(art, model, lifetime, { painted = false } = {}) {
   else afterKillmailPaint(launch);
 }
 
-async function openCombatKillmail([id, timestamp, , shipTypeId, count, value, hash], label) {
+async function openCombatKillmail(row, label) {
+  const [id, timestamp, , shipTypeId, count, value, hash] = row;
   if (!combatKillmailDialog) {
     const dialog = document.createElement('dialog');
     dialog.className = 'combat-killmail';
@@ -183,6 +184,7 @@ async function openCombatKillmail([id, timestamp, , shipTypeId, count, value, ha
   const isCurrent = () => !preview.signal.aborted && dialog.open && detail.isConnected;
   const report = { id, hash, timestamp };
   const feedShip = shipTypeId == null ? undefined : killmailShip(shipTypeId);
+  rememberLastViewed({ type: 'killmail', name: `Killmail #${id}`, description: feedShip?.name ?? label, row, label });
   let earlyLayout;
   let earlyLoad;
   const discardEarlyPreview = () => {

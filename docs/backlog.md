@@ -6,7 +6,13 @@
 
 ### Combat Map for v1.0.6
 
-- [ ] Add a region view. Double-click a system to zoom into its region and show nearby systems, stargate connections, and recent kill hotspots. Keep single-click selection for pinning system details and killmail links. Add a control to return to the full map.
+- [x] Add a region view through the system context menu, with stargate connections, reported kill hotspots, and a return to the full map.
+- [x] Add shortest stargate routing with origin and destination controls, a highlighted path, and reported kill counts for each stop.
+- [x] Add a Solar System View using on-demand positions for the star, planets, moons, asteroid belts, NPC stations, and stargates.
+- [x] Use the available 3D models across Solar System View, with a 2D fallback and selectable close-ups.
+- [ ] Add system backgrounds using CCP region nebula IDs and verify how the client handles exceptions.
+- [x] Roll out in-map 3D moons beyond Jita and add clickable asteroid belt visuals at their existing positions.
+- [ ] Investigate authorized sources for player-owned structure locations and map the structures whose positions can be verified.
 
 
 - [ ] Verify the in-game details for **Orbital Skyhook Reagent Silos** (EVE type ID `81933`) and replace the placeholder. Check the bonus links from Squall, Deluge, Torrent, and Avalanche.

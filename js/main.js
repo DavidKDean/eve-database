@@ -55,7 +55,7 @@ function allowAppPermission(contents, permission, details) {
 async function openBrowserApp(args) {
   try {
     browserHost ??= startBrowserHost(appRoot, characterAction, serveShipPreview, localFitAction, saveShipSnapshot, combatActivity, {
-      version: app.getVersion(), openModelPacks: appSettings.openModelPacks,
+      version: app.getVersion(), getVersionStatus: appSettings.getVersionStatus, openModelPacks: appSettings.openModelPacks,
       modelPacksLocation: appSettings.modelPacksLocation, moveModelPacks: appSettings.moveModelPacks,
       modelPackInstaller: appSettings.modelPackInstaller
     });
@@ -186,6 +186,7 @@ app.whenReady().then(() => {
   appSettings = createAppSettings(modelPacks);
   appSettings.modelPackInstaller = createModelPackInstaller(modelPacks, net.fetch);
   ipcMain.handle('app-settings:version', event => isAppFrame(event) ? app.getVersion() : undefined);
+  ipcMain.handle('app-settings:version-status', event => isAppFrame(event) ? appSettings.getVersionStatus() : undefined);
   ipcMain.handle('app-settings:check-updates', event => {
     if (process.platform === 'win32' && isAppFrame(event)) {
       return appSettings.checkForUpdates(BrowserWindow.fromWebContents(event.sender));
@@ -199,10 +200,12 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('app-settings:move-model-packs', event => isAppFrame(event)
     ? appSettings.moveModelPacks(BrowserWindow.fromWebContents(event.sender)) : { error: 'Request denied.' });
-  ipcMain.handle('app-settings:install-model-packs', event => isAppFrame(event)
-    ? appSettings.modelPackInstaller.start() : undefined);
+  ipcMain.handle('app-settings:check-model-packs', event => isAppFrame(event)
+    ? appSettings.modelPackInstaller.check() : undefined);
+  ipcMain.handle('app-settings:install-model-packs', (event, token) => isAppFrame(event)
+    ? appSettings.modelPackInstaller.apply(token) : undefined);
   ipcMain.handle('app-settings:model-packs-progress', event => isAppFrame(event)
-    ? appSettings.modelPackInstaller.status() : undefined);
+    ? appSettings.modelPackInstaller.settingsStatus() : undefined);
   Menu.setApplicationMenu(null);
   if (launchInBrowser) void openBrowserApp(process.argv);
   else showWindow();

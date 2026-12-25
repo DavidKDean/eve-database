@@ -226,13 +226,13 @@ window.shipCatalogSeed.push(
       { group: 'Shield', headerStat: { label: 'EHP', value: '172.41' }, values: [['Shield capacity', '125 HP'], ['Shield recharge time', '8m 40s'], ['EM resistance', '0%'], ['Thermal resistance', '20%'], ['Kinetic resistance', '40%'], ['Explosive resistance', '50%']] },
       { group: 'Armor', headerStat: { label: 'EHP', value: '296.30' }, values: [['Armor hitpoints', '200 HP'], ['EM resistance', '50%'], ['Thermal resistance', '35%'], ['Kinetic resistance', '25%'], ['Explosive resistance', '20%']] },
       { group: 'Structure', headerStat: { label: 'EHP', value: '298.51' }, values: [['Structure hitpoints', '200 HP'], ['EM resistance', '33%'], ['Thermal resistance', '33%'], ['Kinetic resistance', '33%'], ['Explosive resistance', '33%']] },
-      { group: 'Capacitor', values: [['Capacitor', '140 GJ'], ['Capacitor recharge time', '1m 10s']] },
+      { group: 'Capacitor', values: [['Capacitor Capacity', '140 GJ'], ['Capacitor recharge time', '1m 10s']] },
       { group: 'Inventory', values: [['Volume', '28,100.0 m³ (2,500.0 m³ packaged)'], ['Capacity', '115 m³']] },
       { group: 'Targeting', values: [['Maximum target range', '25.50 km'], ['Max locked targets', '3'], ['Signature radius', '50 m'], ['Scan resolution', '485 mm'], ['Maximum directional scan range', '14.36 AU'], ['Sensor strength', 'RADAR 6 points']] },
       { group: 'Drones', values: [['Drone capacity', '5 m³'], ['Drone bandwidth', '5 Mbit/sec']] },
-      { group: 'Navigation', headerStat: { label: 'Align Time', value: '7.08 s' }, values: [['Maximum velocity', '300 m/sec'], ['Mass', '1,148,000 kg'], ['Inertia modifier', '4.45'], ['Ansiblex activation cost', '1000 GJ'], ['Warp speed', '3 AU/s']] },
+      { group: 'Navigation', headerStat: { label: 'Align Time', value: '7.08 s' }, values: [['Maximum velocity', '300 m/sec'], ['Mass', '1,148,000 kg'], ['Inertia modifier', '4.45'], ['Ansiblex activation cost', '1000 GJ'], ['Ship Warp Speed', '3 AU/s']] },
       { group: 'Electronic Resistances', values: [['Capacitor Warfare Resistance', '0%'], ['Sensor Warfare Resistance', '0%'], ['Stasis Webifier Resistance', '0%'], ['Weapon Disruption Resistance', '0%']] },
-      { group: 'Fitting', values: [['CPU Output', '120.0 tf'], ['Powergrid Output', '26.0 MW'], ['Turret Hardpoints', '2'], ['Launcher Hardpoints', '1'], ['High Power Slots', '2'], ['Medium Power Slots', '2'], ['Low Power Slots', '2'], ['Drones', '5.0 m³']] }
+      { group: 'Fitting', values: [['CPU Output', '120.0 tf'], ['Powergrid Output', '26.0 MW'], ['Turret Hardpoints', '2'], ['Launcher Hardpoints', '1'], ['High Power Slots', '2'], ['Medium Power Slots', '2'], ['Low Power Slots', '2']] }
     ],
     summary: [
       'The Impairor is the Amarr corvette. Amarr pilots can receive one at no cost by selecting “Board my Corvette” while docked in a station. It has no blueprint and cannot be manufactured or reprocessed.',
@@ -318,7 +318,7 @@ window.shipCatalogSeed.push(
         { group: 'Drones', values: [['Drone capacity', '20 m³'], ['Drone bandwidth', '10 Mbit/sec']] },
         { group: 'Inventory', values: [['Volume', '24,398.0 m³ (2,500.0 m³ Packaged)'], ['Capacity', '130 m³']] },
         { group: 'Electronic Resistances', values: [['Capacitor Warfare Resistance', '0%'], ['Sensor Warfare Resistance', '0%'], ['Stasis Webifier Resistance', '0%'], ['Weapon Disruption Resistance', '0%']] },
-        { group: 'Fitting', values: [['CPU Output', '130.0 tf'], ['Powergrid Output', '50.0 MW'], ['Calibration', '400 points'], ['Turret Hardpoints', '3'], ['Launcher Hardpoints', '0'], ['High Power Slots', '3'], ['Medium Power Slots', '3'], ['Low Power Slots', '4'], ['Small Rig Slots', '3'], ['Drones', '20.0 m³']] }
+        { group: 'Fitting', values: [['CPU Output', '130.0 tf'], ['Powergrid Output', '50.0 MW'], ['Calibration', '400 points'], ['Turret Hardpoints', '3'], ['Launcher Hardpoints', '0'], ['High Power Slots', '3'], ['Medium Power Slots', '3'], ['Low Power Slots', '4'], ['Small Rig Slots', '3']] }
       ],
       summary: [
         'The Tormentor is an Amarr combat frigate suited to solo combat and faction-warfare sites. Its laser damage and capacitor bonuses, combined with flexible crystal ammunition, let it apply damage across several ranges.',
@@ -449,7 +449,7 @@ window.shipCatalogSeed.push(
         { group: 'Drones', values: [['Drone capacity', '40 m³'], ['Drone bandwidth', '15 Mbit/sec']] },
         { group: 'Inventory', values: [['Volume', '22,100.0 m³ (2,500.0 m³ Packaged)'], ['Capacity', '400 m³']] },
         { group: 'Electronic Resistances', values: [['Capacitor Warfare Resistance', '0%'], ['Sensor Warfare Resistance', '0%'], ['Stasis Webifier Resistance', '0%'], ['Weapon Disruption Resistance', '0%']] },
-        { group: 'Fitting', values: [['CPU Output', '230.0 tf'], ['Powergrid Output', '26.0 MW'], ['Calibration', '400 points'], ['Turret Hardpoints', '2'], ['Launcher Hardpoints', '2'], ['High Power Slots', '3'], ['Medium Power Slots', '3'], ['Low Power Slots', '4'], ['Small Rig Slots', '3'], ['Drones', '40.0 m³']] }
+        { group: 'Fitting', values: [['CPU Output', '230.0 tf'], ['Powergrid Output', '26.0 MW'], ['Calibration', '400 points'], ['Turret Hardpoints', '2'], ['Launcher Hardpoints', '2'], ['High Power Slots', '3'], ['Medium Power Slots', '3'], ['Low Power Slots', '4'], ['Small Rig Slots', '3']] }
       ],
       summary: [
         'The Magnate is an Amarr exploration frigate with skill-based bonuses to probe strength and a role bonus to relic and data analyzer virus strength. These make it a capable starter ship for exploring cosmic signatures and sites.',
@@ -493,7 +493,7 @@ window.shipCatalogSeed.push(
         { group: 'Drones', values: [['Drone capacity', '5 m³'], ['Drone bandwidth', '5 Mbit/sec']] },
         { group: 'Inventory', values: [['Volume', '28,700.0 m³ (2,500.0 m³ Packaged)'], ['Capacity', '250 m³']] },
         { group: 'Electronic Resistances', values: [['Capacitor Warfare Resistance', '0%'], ['Sensor Warfare Resistance', '0%'], ['Stasis Webifier Resistance', '0%'], ['Weapon Disruption Resistance', '0%']] },
-        { group: 'Fitting', values: [['CPU Output', '135.0 tf'], ['Powergrid Output', '51.0 MW'], ['Calibration', '400 points'], ['Turret Hardpoints', '2'], ['Launcher Hardpoints', '0'], ['High Power Slots', '3'], ['Medium Power Slots', '2'], ['Low Power Slots', '4'], ['Small Rig Slots', '3'], ['Drones', '5.0 m³']] }
+        { group: 'Fitting', values: [['CPU Output', '135.0 tf'], ['Powergrid Output', '51.0 MW'], ['Calibration', '400 points'], ['Turret Hardpoints', '2'], ['Launcher Hardpoints', '0'], ['High Power Slots', '3'], ['Medium Power Slots', '2'], ['Low Power Slots', '4'], ['Small Rig Slots', '3']] }
       ],
       summary: [
         'The Inquisitor is an Amarr logistics frigate that repairs fleetmates with remote armor repairers. Its bonuses make small remote repairers more effective and support the Amarr focus on armor tanking.',
@@ -570,7 +570,7 @@ window.shipCatalogSeed.push(
         { group: 'Drones', values: [['Drone capacity', '45 m³'], ['Drone bandwidth', '15 Mbit/sec']] },
         { group: 'Inventory', values: [['Volume', '28,100.0 m³ (2,500.0 m³ Packaged)'], ['Capacity', '265 m³']] },
         { group: 'Electronic Resistances', values: [['Capacitor Warfare Resistance', '0%'], ['Sensor Warfare Resistance', '0%'], ['Stasis Webifier Resistance', '0%'], ['Weapon Disruption Resistance', '0%']] },
-        { group: 'Fitting', values: [['CPU Output', '235.0 tf'], ['Powergrid Output', '27.0 MW'], ['Calibration', '400 points'], ['Turret Hardpoints', '2'], ['Launcher Hardpoints', '0'], ['High Power Slots', '2'], ['Medium Power Slots', '4'], ['Low Power Slots', '3'], ['Small Rig Slots', '3'], ['Drones', '45.0 m³']] }
+        { group: 'Fitting', values: [['CPU Output', '235.0 tf'], ['Powergrid Output', '27.0 MW'], ['Calibration', '400 points'], ['Turret Hardpoints', '2'], ['Launcher Hardpoints', '0'], ['High Power Slots', '2'], ['Medium Power Slots', '4'], ['Low Power Slots', '3'], ['Small Rig Slots', '3']] }
       ],
       summary: [
         'The Crucifier is an Amarr electronic warfare frigate with bonuses to weapon disruption. Tracking disruptors weaken enemy turrets, while guidance disruptors reduce the range and precision of missile launchers.',
@@ -765,7 +765,7 @@ window.shipCatalogSeed.push(
         { group: 'Drones', values: [['Drone capacity', '5 m³'], ['Drone bandwidth', '5 Mbit/sec']] },
         { group: 'Inventory', values: [['Volume', '28,700.0 m³ (2,500.0 m³ Packaged)'], ['Capacity', '250 m³']] },
         { group: 'Electronic Resistances', values: [['Capacitor Warfare Resistance', '0%'], ['Sensor Warfare Resistance', '0%'], ['Stasis Webifier Resistance', '0%'], ['Weapon Disruption Resistance', '0%']] },
-        { group: 'Fitting', values: [['CPU Output', '145.0 tf'], ['Powergrid Output', '57.0 MW'], ['Calibration', '400 points'], ['Turret Hardpoints', '2'], ['Launcher Hardpoints', '0'], ['High Power Slots', '3'], ['Medium Power Slots', '2'], ['Low Power Slots', '5'], ['Small Rig Slots', '2'], ['Drones', '5.0 m³']] }
+        { group: 'Fitting', values: [['CPU Output', '145.0 tf'], ['Powergrid Output', '57.0 MW'], ['Calibration', '400 points'], ['Turret Hardpoints', '2'], ['Launcher Hardpoints', '0'], ['High Power Slots', '3'], ['Medium Power Slots', '2'], ['Low Power Slots', '5'], ['Small Rig Slots', '2']] }
       ],
       summary: ['The Deacon is a Tech II Amarr logistics frigate specialized in remote armor repair. Its sturdy hull and repair bonuses support fast-moving fleets.'],
       skills: ['Logistics Frigates I', 'Long Range Targeting IV', 'CPU Management II', 'Spaceship Command III', 'Signature Analysis V', 'CPU Management I', 'Amarr Frigate V', 'Spaceship Command I'],
@@ -925,7 +925,7 @@ window.shipCatalogSeed.push(
         { group: 'Drones', values: [['Drone capacity', '20 m³'], ['Drone bandwidth', '10 Mbit/sec']] },
         { group: 'Inventory', values: [['Volume', '28,100.0 m³ (2,500.0 m³ Packaged)'], ['Capacity', '165 m³']] },
         { group: 'Electronic Resistances', values: [['Capacitor Warfare Resistance', '0%'], ['Sensor Warfare Resistance', '0%'], ['Stasis Webifier Resistance', '0%'], ['Weapon Disruption Resistance', '0%']] },
-        { group: 'Fitting', values: [['CPU Output', '160.0 tf'], ['Powergrid Output', '42.0 MW'], ['Calibration', '400 points'], ['Turret Hardpoints', '2'], ['Launcher Hardpoints', '0'], ['High Power Slots', '3'], ['Medium Power Slots', '4'], ['Low Power Slots', '3'], ['Small Rig Slots', '3'], ['Drones', '20.0 m³']] }
+        { group: 'Fitting', values: [['CPU Output', '160.0 tf'], ['Powergrid Output', '42.0 MW'], ['Calibration', '400 points'], ['Turret Hardpoints', '2'], ['Launcher Hardpoints', '0'], ['High Power Slots', '3'], ['Medium Power Slots', '4'], ['Low Power Slots', '3'], ['Small Rig Slots', '3']] }
       ],
       summary: [
         'The Crucifier Navy Issue is a heavier, combat-oriented Amarr electronic warfare frigate designed for close-range engagements. It combines weapon disruption with small energy turrets, and has enough fitting resources and mid slots for a scrambler and webifier.',
@@ -975,7 +975,7 @@ window.shipCatalogSeed.push(
         { group: 'Drones', values: [['Drone capacity', '60 m³'], ['Drone bandwidth', '20 Mbit/sec']] },
         { group: 'Inventory', values: [['Volume', '28,100.0 m³ (2,500.0 m³ Packaged)'], ['Capacity', '165 m³']] },
         { group: 'Electronic Resistances', values: [['Capacitor Warfare Resistance', '0%'], ['Sensor Warfare Resistance', '0%'], ['Stasis Webifier Resistance', '0%'], ['Weapon Disruption Resistance', '0%']] },
-        { group: 'Fitting', values: [['CPU Output', '195.0 tf'], ['Powergrid Output', '40.0 MW'], ['Calibration', '400 points'], ['Turret Hardpoints', '2'], ['Launcher Hardpoints', '0'], ['High Power Slots', '3'], ['Medium Power Slots', '4'], ['Low Power Slots', '3'], ['Small Rig Slots', '2'], ['Drones', '60.0 m³']] }
+        { group: 'Fitting', values: [['CPU Output', '195.0 tf'], ['Powergrid Output', '40.0 MW'], ['Calibration', '400 points'], ['Turret Hardpoints', '2'], ['Launcher Hardpoints', '0'], ['High Power Slots', '3'], ['Medium Power Slots', '4'], ['Low Power Slots', '3'], ['Small Rig Slots', '2']] }
       ],
       summary: [
         'The Sentinel is a mobile platform for capacitor warfare and weapon disruption, backed by a large drone bay for a frigate. Its energy neutralizer and Nosferatu bonuses extend their reach and strength, while its capacitor recharge bonus supports that role.',

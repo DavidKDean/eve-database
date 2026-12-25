@@ -152,6 +152,16 @@ function createModelPackLocation(profile, installDirectory) {
     return currentDirectory;
   }
 
+  async function hasResources() {
+    const selected = await directory();
+    const real = await optional(() => fs.realpath(selected));
+    if (!real || !samePath(real, selected)) return false;
+    for await (const key of resources(selected)) {
+      if (key) return true;
+    }
+    return false;
+  }
+
   async function openDirectory() {
     const state = await load();
     if (state.active) {
@@ -226,7 +236,7 @@ function createModelPackLocation(profile, installDirectory) {
     if (state.active) await removeCustom(state.active);
   }
 
-  async function install(run) {
+  async function withDirectory(run) {
     if (busy) throw new Error('A model pack operation is already in progress.');
     busy = true;
     try {
@@ -234,21 +244,27 @@ function createModelPackLocation(profile, installDirectory) {
       if (!samePath(await fs.realpath(selected), selected)) {
         throw new Error('Choose a model packs folder without a directory link.');
       }
-      await clearPackDownload(selected);
-      const work = path.join(selected, downloadFolder);
-      await fs.mkdir(work);
-      try {
-        await fs.writeFile(path.join(work, downloadMarker), '', { flag: 'wx' });
-        return await run(selected, work, profile);
-      } finally {
-        await clearPackDownload(selected);
-      }
+      return await run(selected);
     } finally {
       busy = false;
     }
   }
 
-  return { directory, openDirectory, move, install, uninstall };
+  function install(run) {
+    return withDirectory(async selected => {
+      await clearPackDownload(selected);
+      const work = path.join(selected, downloadFolder);
+      await fs.mkdir(work);
+      try {
+        await fs.writeFile(path.join(work, downloadMarker), '', { flag: 'wx' });
+        return await run(selected, work);
+      } finally {
+        await clearPackDownload(selected);
+      }
+    });
+  }
+
+  return { directory, hasResources, openDirectory, move, withDirectory, install, uninstall };
 }
 
 module.exports = { createModelPackLocation, samePath };

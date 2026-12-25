@@ -6,10 +6,8 @@ const { Readable, Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const tar = require('tar');
 const { samePath } = require('./model-pack-location');
-const { packs } = require('./model-packs-v1.json');
 
-const release = 'https://github.com/DavidKDean/eve-database/releases/download/models-v1/';
-const isResourceKey = key => /^([a-f0-9]{2})\/\1[a-f0-9]{14}_[a-f0-9]{32}$/.test(key);
+const { loadCatalogue, planUpdate, release, isResourceKey } = require('./model-pack-updates');
 
 async function downloadPack(fetchResource, pack, archive, report) {
   const hash = createHash('sha256');
@@ -27,7 +25,15 @@ async function downloadPack(fetchResource, pack, archive, report) {
   const timeout = setTimeout(() => abort.abort(), 60_000);
   measure.on('data', () => timeout.refresh());
   try {
-    const response = await fetchResource(release + pack.name, { signal: abort.signal });
+    const response = await fetchResource(release(pack.version) + pack.name, {
+      signal: abort.signal,
+      headers: pack.range ? { Range: 'bytes=' + pack.range.interval, 'Accept-Encoding': 'identity' } : {}
+    });
+    if (pack.range && (response.status !== 206 ||
+        response.headers.get('content-range') !== 'bytes ' + pack.range.interval + '/' + pack.range.total)) {
+      await response.body?.cancel();
+      throw Error('The server could not provide just the requested model file. Check for updates again.');
+    }
     if (!response.ok || !response.body) {
       await response.body?.cancel();
       throw new Error(`GitHub returned HTTP ${response.status} for ${pack.name}.`);
@@ -65,19 +71,6 @@ async function extractPack(pack, archive, staging) {
   return [...files];
 }
 
-async function packIsPresent(directory, receipt, expected) {
-  const files = await fs.readFile(receipt, 'utf8').then(JSON.parse).catch(() => null);
-  if (!Array.isArray(files) || files.length !== expected) return false;
-  for (const file of files) {
-    if (!Array.isArray(file)) return false;
-    const [key, size] = file;
-    if (typeof key !== 'string' || !isResourceKey(key)) return false;
-    const stat = await fs.lstat(path.join(directory, key)).catch(() => null);
-    if (!stat?.isFile() || stat.size !== size) return false;
-  }
-  return true;
-}
-
 async function commitPack(directory, staging, files) {
   const buckets = new Set();
   for (const [key] of files) {
@@ -98,67 +91,116 @@ async function commitPack(directory, staging, files) {
   }
 }
 
-function createModelPackInstaller(modelPacks, fetchResource, archives = packs) {
-  const totalBytes = archives.reduce((sum, pack) => sum + pack.bytes, 0);
-  let progress = { phase: 'idle', totalBytes };
+function createModelPackInstaller(modelPacks, fetchResource, catalogueLoader = loadCatalogue) {
+  let progress = { phase: 'idle' };
   let lastDownloadByteAt = 0;
+  let pending;
 
-  async function install(directory, work, profile) {
-    const receipts = path.join(profile, 'model-pack-receipts');
-    await fs.mkdir(receipts, { recursive: true });
-    let completedBytes = 0;
-    for (const [index, pack] of archives.entries()) {
-      const receipt = path.join(receipts, pack.sha256 + '.json');
-      progress = { phase: 'checking', running: true, bytes: completedBytes, totalBytes, pack: index + 1, packs: archives.length };
-      if (!(await packIsPresent(directory, receipt, pack.files))) {
-        const disk = await fs.statfs(directory);
-        if (disk.bavail * disk.bsize < pack.bytes + pack.inputBytes) {
-          throw new Error('There is not enough space on the selected drive to install the next model pack.');
-        }
-        const archive = path.join(work, 'pack.tar');
-        const staging = path.join(work, 'extracted');
-        progress = { ...progress, phase: 'downloading' };
-        let sampledAt = performance.now();
-        let sampledBytes = 0;
-        let bytesPerSecond = 0;
-        await downloadPack(fetchResource, pack, archive, bytes => {
-          const now = performance.now();
-          lastDownloadByteAt = now;
-          const elapsed = now - sampledAt;
-          if (elapsed >= 1000) {
-            const rate = (bytes - sampledBytes) * 1000 / elapsed;
-            bytesPerSecond = bytesPerSecond ? bytesPerSecond * 0.6 + rate * 0.4 : rate;
-            sampledBytes = bytes;
-            sampledAt = now;
-          }
-          progress = { ...progress, bytes: completedBytes + bytes, bytesPerSecond };
-        });
-        progress = { ...progress, phase: 'extracting', bytesPerSecond: 0 };
-        const files = await extractPack(pack, archive, staging);
-        await fs.unlink(archive);
-        await commitPack(directory, staging, files);
-        await fs.rm(staging, { recursive: true, force: true });
-        const temporary = path.join(receipts, randomUUID() + '.tmp');
-        try {
-          await fs.writeFile(temporary, JSON.stringify(files), { flag: 'wx' });
-          await fs.rename(temporary, receipt);
-        } finally {
-          await fs.rm(temporary, { force: true });
-        }
-      }
-      completedBytes += pack.bytes;
-    }
-  }
-
-  function start() {
+  function run(operation, action) {
     if (progress.running) return progress;
-    progress = { phase: 'checking', running: true, bytes: 0, totalBytes };
-    void modelPacks.install(install).then(() => {
-      progress = { phase: 'installed', bytes: totalBytes, totalBytes };
+    progress = { phase: 'checking', running: true };
+    void operation(action).then(result => {
+      progress = result;
     }, error => {
-      progress = { phase: 'failed', totalBytes, error: error.message };
+      progress = { phase: 'failed', error: error.message };
     });
     return progress;
+  }
+
+  function scan(directory, catalogue) {
+    return planUpdate(directory, catalogue, (checked, count) => {
+      progress = { phase: 'checking', running: true, checked, count };
+    });
+  }
+
+  function preview(plan, catalogue) {
+    const { version, totalBytes, files, fresh } = plan;
+    const warning = catalogue.offline ? 'Could not check GitHub. Checked the bundled file list only.'
+      : catalogue.unpublished ? 'This model pack release is awaiting publication.' : '';
+    if (!files) return { phase: 'current', version, totalBytes, warning };
+    if (catalogue.offline || catalogue.unpublished) return { phase: 'unavailable', version, files, totalBytes, warning };
+    const token = randomUUID();
+    pending = { plan, catalogue, token };
+    return { phase: 'available', token, version, files, totalBytes, fresh };
+  }
+
+  function check() {
+    return run(modelPacks.withDirectory, async directory => {
+      pending = undefined;
+      const catalogue = await catalogueLoader(fetchResource);
+      return preview(await scan(directory, catalogue), catalogue);
+    });
+  }
+
+  function apply(token) {
+    if (progress.running) return progress;
+    if (!pending || pending.token !== token) return { phase: 'failed', error: 'Check for model pack updates again.' };
+    const { plan, catalogue } = pending;
+    pending = undefined;
+    return run(modelPacks.install, async (directory, work) => {
+      if (!samePath(directory, plan.directory)) throw Error('The model packs location changed. Check again.');
+      const current = await scan(directory, catalogue);
+      // Reconfirm if files were added, removed or repaired after the size was shown.
+      if (current.totalBytes !== plan.totalBytes || current.files !== plan.files ||
+          current.jobs.some((job, i) => job.missing.some((file, j) => file !== plan.jobs[i]?.missing[j]))) {
+        return preview(current, catalogue);
+      }
+      return install(directory, work, current);
+    });
+  }
+
+  async function install(directory, work, plan) {
+    const { jobs, totalBytes } = plan;
+    let completedBytes = 0;
+    let sampledAt = performance.now(), sampledBytes = 0, bytesPerSecond = 0;
+    async function download(spec, target) {
+      const disk = await fs.statfs(directory);
+      if (disk.bavail * disk.bsize < spec.bytes + (spec.inputBytes ?? 0)) {
+        throw new Error('There is not enough space on the selected drive to install the next model pack.');
+      }
+      progress = { ...progress, phase: 'downloading' };
+      await downloadPack(fetchResource, { ...spec, version: plan.version }, target, bytes => {
+        const now = performance.now();
+        lastDownloadByteAt = now;
+        const elapsed = now - sampledAt;
+        const transferred = completedBytes + bytes;
+        if (elapsed >= 1000) {
+          const rate = (transferred - sampledBytes) * 1000 / elapsed;
+          bytesPerSecond = bytesPerSecond ? bytesPerSecond * 0.6 + rate * 0.4 : rate;
+          sampledBytes = transferred;
+          sampledAt = now;
+        }
+        progress = { ...progress, bytes: transferred, bytesPerSecond };
+      });
+      completedBytes += spec.bytes;
+    }
+
+    for (const [index, { pack, missing, whole }] of jobs.entries()) {
+      progress = { phase: 'checking', running: true, bytes: completedBytes, totalBytes, pack: index + 1, packs: jobs.length };
+      const staging = path.join(work, 'extracted');
+      if (!whole) {
+        for (const file of missing) {
+          const target = path.join(staging, file.key);
+          await fs.mkdir(path.dirname(target), { recursive: true });
+          const interval = file.offset + '-' + (file.offset + file.bytes - 1);
+          await download({ ...file, name: pack.name, range: { interval, total: pack.bytes } }, target);
+          await commitPack(directory, staging, [[file.key, file.bytes]]);
+        }
+        await fs.rm(staging, { recursive: true, force: true });
+        continue;
+      }
+      const archive = path.join(work, 'pack.tar');
+      await download(pack, archive);
+      progress = { ...progress, phase: 'extracting', bytesPerSecond: 0 };
+      const files = await extractPack(pack, archive, staging);
+      await fs.unlink(archive);
+      if (files.some(([key, size], i) => key !== missing[i].key || size !== missing[i].bytes)) {
+        throw Error('The downloaded archive does not match the checked resources.');
+      }
+      await commitPack(directory, staging, files);
+      await fs.rm(staging, { recursive: true, force: true });
+    }
+    return { phase: 'installed', bytes: totalBytes, totalBytes };
   }
 
   function status() {
@@ -166,7 +208,13 @@ function createModelPackInstaller(modelPacks, fetchResource, archives = packs) {
       ? { ...progress, bytesPerSecond: 0 } : progress;
   }
 
-  return { start, status };
+  async function settingsStatus() {
+    if (progress.phase !== 'idle') return status();
+    const installed = await modelPacks.hasResources();
+    return { ...status(), fresh: !installed };
+  }
+
+  return { check, apply, status, settingsStatus };
 }
 
-module.exports = { createModelPackInstaller };
+module.exports = { createModelPackInstaller, downloadPack };

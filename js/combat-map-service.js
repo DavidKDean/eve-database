@@ -6,7 +6,7 @@ const hour = 3_600_000;
 const day = 24 * hour;
 const combatWindows = [1, 6, 12, 24, 168];
 const longestWindow = Math.max(...combatWindows) * hour;
-const cacheVersion = 3;
+const cacheVersion = 4;
 const dayKey = time => new Date(time).toISOString().slice(0, 10).replaceAll('-', '');
 const recentSource = { key: 'recent', maxAge: hour, url: 'https://zkillboard.com/api/kills/' };
 const liveFeed = 'https://r2z2.zkillboard.com/ephemeral/';
@@ -59,10 +59,11 @@ function compactKillmails(payload, reports) {
     const metadata = row.zkb ?? mail.zkb;
     const value = metadata?.totalValue;
     const hash = [metadata?.hash, row.hash, row.killmail_hash, mail.killmail_hash].find(validKillmailHash);
+    const position = ['x', 'y', 'z'].map(axis => mail.victim?.position?.[axis]);
     if (reports && hasKillmailDetails(mail)) reports.set(mail.killmail_id, detailedKillmail(row));
     return [mail.killmail_id, time, mail.solar_system_id, Number.isSafeInteger(type) ? type : null,
       Array.isArray(mail.attackers) ? mail.attackers.length : null, Number.isFinite(value) ? value : null,
-      hash ?? null];
+      hash ?? null, ...(position.every(Number.isFinite) ? [position] : [])];
   });
   return result;
 }
@@ -94,9 +95,9 @@ function createCombatActivitySources(directory, fetchSource, clock) {
     return entry.data?.version !== cacheVersion || clock() - entry.data.fetchedAt >= maxAge;
   }
 
-  async function download({ key, maxAge, url }, entry) {
+  async function download({ key, maxAge, url, systemId }, entry) {
     const filename = path.join(directory, key + '.json');
-    if (!entry.data) {
+    if (!entry.data && systemId === undefined) {
       try {
         const saved = JSON.parse(await readFile(filename, 'utf8'));
         if (Array.isArray(saved.kills) && Number.isFinite(saved.fetchedAt)) entry.data = saved;
@@ -111,21 +112,23 @@ function createCombatActivitySources(directory, fetchSource, clock) {
     try {
       const response = await fetchKillSource(url);
       if (!response.ok) throw new Error('Killmail source returned HTTP ' + response.status);
-      const reports = key === recentSource.key ? new Map() : undefined;
+      const reports = key === recentSource.key || systemId !== undefined ? new Map() : undefined;
       const kills = compactKillmails(await response.json(), reports);
       entry.data = { version: cacheVersion, fetchedAt: clock(), kills,
         ...(reports?.size && { reports: Object.fromEntries(reports) }) };
       entry.error = false;
-      try {
-        await mkdir(directory, { recursive: true });
-        await writeFile(filename + '.tmp', JSON.stringify(entry.data));
-        await rename(filename + '.tmp', filename);
-      } catch {
-        // The current session still has the response if the cache is unavailable.
+      if (systemId === undefined) {
+        try {
+          await mkdir(directory, { recursive: true });
+          await writeFile(filename + '.tmp', JSON.stringify(entry.data));
+          await rename(filename + '.tmp', filename);
+        } catch {
+          // The current session still has the response if the cache is unavailable.
+        }
       }
     } catch {
       entry.error = true;
-      entry.retryAt = Math.max(clock() + hour, backoffUntil);
+      entry.retryAt = Math.max(clock() + (systemId === undefined ? hour : 60_000), backoffUntil);
     }
   }
 
@@ -215,9 +218,10 @@ function createCombatActivitySources(directory, fetchSource, clock) {
   function getEntry(source) {
     let entry = cache.get(source.key);
     if (!entry) {
-      entry = {};
+      entry = { systemId: source.systemId };
       cache.set(source.key, entry);
     }
+    entry.lastUsed = clock();
     if (!entry.pending && clock() >= (entry.retryAt ?? 0) &&
         needsRefresh(entry, source.maxAge)) {
       entry.pending = true;
@@ -227,6 +231,9 @@ function createCombatActivitySources(directory, fetchSource, clock) {
   }
 
   function pruneArchives(now) {
+    for (const [key, entry] of cache) {
+      if (entry.systemId !== undefined && !entry.pending && now - entry.lastUsed > hour) cache.delete(key);
+    }
     const oldestDay = dayKey(Math.floor((now - longestWindow) / day) * day);
     if (oldestDay === oldestCachedDay) return;
     oldestCachedDay = oldestDay;
@@ -235,10 +242,14 @@ function createCombatActivitySources(directory, fetchSource, clock) {
     }
   }
 
-  return {
-    getEntry, getLive, pruneArchives,
-    findReport: id => live.reports.get(id) ?? cache.get(recentSource.key)?.data?.reports?.[id]
-  };
+  function findReport(id) {
+    const known = live.reports.get(id) ?? cache.get(recentSource.key)?.data?.reports?.[id];
+    if (known) return known;
+    for (const entry of cache.values()) {
+      if (entry.systemId !== undefined && entry.data?.reports?.[id]) return entry.data.reports[id];
+    }
+  }
+  return { getEntry, getLive, pruneArchives, findReport };
 }
 
 function summarizeCombatActivity(now, oldest, recent, archiveDays, entries) {
@@ -250,7 +261,8 @@ function summarizeCombatActivity(now, oldest, recent, archiveDays, entries) {
       const previous = kills.get(row[0]);
       const preferred = !previous || row[3] ? row : previous;
       const hash = preferred[6] ?? previous?.[6] ?? row[6];
-      kills.set(row[0], hash && !preferred[6] ? [...preferred.slice(0, 6), hash] : preferred);
+      kills.set(row[0], hash && !preferred[6] ? [...preferred.slice(0, 6), hash]
+        : preferred.length > 7 ? preferred.slice(0, 7) : preferred);
     }
   }
   const archives = archiveDays.filter(({ entry }) => entry.data)
@@ -397,10 +409,27 @@ function createCombatMapService(directory, fetchSource, clock = Date.now, resolv
   return function combatActivity(request) {
     if (request?.report) return getReport(request.report);
     const { hours, revision } = request ?? {};
+    const systemId = request?.systemId;
     if (!combatWindows.includes(hours)) throw new Error('Invalid combat map window');
+    if (systemId !== undefined && (!Number.isSafeInteger(systemId) || systemId <= 0)) {
+      throw new Error('Invalid solar system');
+    }
     const now = clock();
     pruneArchives(now);
     const oldest = now - hours * hour;
+    if (systemId !== undefined) {
+      const entry = getEntry({
+        systemId, key: `system-${systemId}-${hours}`, maxAge: 60_000,
+        url: `https://zkillboard.com/api/kills/solarSystemID/${systemId}/pastSeconds/${hours * 3600}/`
+      });
+      const loading = Boolean(entry.pending);
+      const version = JSON.stringify([hours, systemId, Math.floor(now / 60_000),
+        entry.data?.fetchedAt, loading, Boolean(entry.error)]);
+      if (revision === version) return { revision: version, unchanged: true, loading };
+      const kills = (entry.data?.kills ?? []).filter(row => row[2] === systemId && row[1] >= oldest && row[1] <= now)
+        .sort((a, b) => b[1] - a[1]);
+      return { revision: version, loading, kills, incompleteSources: Number(Boolean(entry.error)) };
+    }
     const midnight = Math.floor(now / day) * day;
     const recent = getEntry(recentSource);
     const archiveDays = [];

@@ -3,6 +3,7 @@ const pendingHullShaders = new Map();
 const previewLifetime = new AbortController();
 let preparedHullShaderManifest;
 let updateIdleShipPose;
+let renderSolarFrame;
 
 // Authored per-hull settings live in ships.json. Keep code-level preview exceptions here.
 const shipPreviewRules = {
@@ -460,6 +461,7 @@ async function initializeShipPreview(canvas = document.getElementById('ship')) {
   const dnaHandler = new CCPWGL2.EveSOFDataHandler();
   let isPreviewVisible = true;
   let isPreviewCovered = false;
+  let needsPresentation = true;
   const frame = window.frameElement;
   if (frame && !previewParams.has('desktop')) {
     const host = frame.ownerDocument;
@@ -472,9 +474,9 @@ async function initializeShipPreview(canvas = document.getElementById('ship')) {
       isPreviewCovered = Boolean(modal && !modal.contains(frame));
     };
     const onDialogToggle = event => {
-      if (event.target.tagName === 'DIALOG') queueMicrotask(updateModalCoverage);
+      if (event.target.tagName === 'DIALOG') updateModalCoverage();
     };
-    host.addEventListener('beforetoggle', onDialogToggle, { capture: true, signal: previewLifetime.signal });
+    host.addEventListener('toggle', onDialogToggle, { capture: true, signal: previewLifetime.signal });
     updateModalCoverage();
     previewLifetime.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
   }
@@ -484,9 +486,17 @@ async function initializeShipPreview(canvas = document.getElementById('ship')) {
     camera: { canvas },
     render: delta => {
       // Skip drawing while obscured. The engine can keep preparing resources.
-      if (!isPreviewVisible || isPreviewCovered) return;
+      if (!isPreviewVisible || isPreviewCovered) {
+        needsPresentation = true;
+        return;
+      }
       // During a layout change the iframe can briefly have no drawing area.
       if (!canvas.clientWidth || !canvas.clientHeight) return;
+      if (solarScene) {
+        renderSolarFrame?.(delta, needsPresentation);
+        needsPresentation = false;
+        return;
+      }
       updateIdleShipPose?.();
       tny.Render(delta);
     },
@@ -555,30 +565,67 @@ async function initializeShipPreview(canvas = document.getElementById('ship')) {
   return { canvas, dnaHandler, scene, space, loadLighting };
 }
 
-function bindPreviewNavigation(canvas, camera, { resetView, panByPixels, zoom }) {
-  let pan;
+function createCameraPan(canvas, camera) {
+  const viewMatrix = new Float32Array(16);
+  return (x, y) => {
+    if (!canvas.clientHeight) return;
+    camera.GetView(viewMatrix);
+    const unitsPerPixel = 2 * camera.distance * Math.tan(camera.fov * Math.PI / 360) / canvas.clientHeight;
+    const dx = x * unitsPerPixel;
+    const dy = y * unitsPerPixel;
+    camera.poi = camera.poi.map((value, axis) => value - dx * viewMatrix[axis * 4] + dy * viewMatrix[axis * 4 + 1]);
+  };
+}
+
+function bindPreviewNavigation(canvas, camera, { resetView, panByPixels, zoom, pick, redraw }) {
+  let drag;
   const resetButton = document.getElementById('reset-view');
   resetButton.hidden = false;
   resetButton.addEventListener('click', resetView);
 
+  function rotate(dx, dy) {
+    camera.rotationX += dx * 0.008;
+    camera.rotationY = Math.max(-1.55, Math.min(1.55, camera.rotationY + dy * 0.008));
+    redraw?.();
+  }
+  // Suppress the engine's compatibility mouse drag. It has its own speed and inertia.
+  // The engine also listens for touchstart separately. Leave two-finger pinch to it.
+  document.addEventListener('touchstart', event => {
+    if (event.target === canvas && event.touches.length === 1) event.stopPropagation();
+  }, { capture: true, signal: previewLifetime.signal });
   canvas.addEventListener('pointerdown', event => {
-    if (event.button !== 2) return;
+    if (drag || !event.isPrimary || (event.button !== 0 && event.button !== 2)) return;
     event.preventDefault();
+    canvas.setAttribute('data-pointer-focus', '');
+    canvas.focus({ preventScroll: true });
     canvas.setPointerCapture(event.pointerId);
-    pan = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, pan: event.button === 2, moved: false };
   });
   canvas.addEventListener('pointermove', event => {
-    if (pan?.id !== event.pointerId) return;
-    panByPixels(event.clientX - pan.x, event.clientY - pan.y);
-    pan.x = event.clientX;
-    pan.y = event.clientY;
+    if (drag?.id !== event.pointerId) return;
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    if (pick && !drag.moved && Math.hypot(dx, dy) < 4) return;
+    drag.moved = true;
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    if (drag.pan) panByPixels(dx, dy);
+    else rotate(dx, dy);
+  });
+  canvas.addEventListener('pointerup', event => {
+    if (drag?.id !== event.pointerId) return;
+    const click = !drag.pan && !drag.moved && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 4;
+    drag = undefined;
+    if (click) pick?.(event);
   });
   canvas.addEventListener('lostpointercapture', event => {
-    if (pan?.id === event.pointerId) pan = undefined;
+    if (drag?.id === event.pointerId) drag = undefined;
   });
   canvas.addEventListener('contextmenu', event => event.preventDefault());
+  document.addEventListener('keydown', () => canvas.removeAttribute('data-pointer-focus'),
+    { capture: true, signal: previewLifetime.signal });
 
   canvas.addEventListener('wheel', event => {
+    canvas.setAttribute('data-pointer-focus', '');
     event.preventDefault();
     event.stopPropagation();
     const units = event.deltaMode === 1 ? event.deltaY * 16
@@ -592,15 +639,15 @@ function bindPreviewNavigation(canvas, camera, { resetView, panByPixels, zoom })
   }
 
   canvas.addEventListener('keydown', event => {
-    switch (event.key) {
-      case 'ArrowLeft': camera.rotationX -= 0.12; break;
-      case 'ArrowRight': camera.rotationX += 0.12; break;
-      case 'ArrowUp': camera.rotationY = Math.min(1.55, camera.rotationY + 0.12); break;
-      case 'ArrowDown': camera.rotationY = Math.max(-1.55, camera.rotationY - 0.12); break;
-      case '+': case '=': zoom(1 / 1.12); break;
-      case '-': zoom(1.12); break;
-      default: return;
-    }
+    const movement = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
+    if (movement) {
+      const [x, y] = movement;
+      if (event.shiftKey) panByPixels(x * 40, y * 40);
+      else rotate(x * 15, y * 15);
+    } else if (event.key === 'Home') resetButton.click();
+    else if (event.key === '+' || event.key === '=') zoom(1 / 1.12);
+    else if (event.key === '-') zoom(1.12);
+    else return;
     event.preventDefault();
   });
 }
@@ -721,26 +768,9 @@ function renderObjectIllustration(original, { name, illustration: { kind, color 
     offsetX = offsetY = 0;
     update();
   };
-  const zoom = factor => { distance = Math.max(2.2, Math.min(12, distance * factor)); };
+  const zoom = factor => { distance = Math.max(2.2, Math.min(12, distance * factor)); update(); };
   const panByPixels = (x, y) => { offsetX += x; offsetY += y; update(); };
-  bindPreviewNavigation(canvas, camera, { resetView, zoom, panByPixels, fitting: false });
-  let orbit;
-  canvas.addEventListener('pointerdown', event => {
-    if (event.button !== 0) return;
-    canvas.setPointerCapture(event.pointerId);
-    orbit = { id: event.pointerId, x: event.clientX, y: event.clientY };
-  });
-  canvas.addEventListener('pointermove', event => {
-    if (orbit?.id !== event.pointerId) return;
-    camera.rotationX -= (event.clientX - orbit.x) * 0.008;
-    camera.rotationY = Math.max(-1.55, Math.min(1.55, camera.rotationY + (event.clientY - orbit.y) * 0.008));
-    orbit.x = event.clientX;
-    orbit.y = event.clientY;
-    update();
-  });
-  canvas.addEventListener('lostpointercapture', () => { orbit = undefined; });
-  canvas.addEventListener('keydown', update);
-  canvas.addEventListener('wheel', update);
+  bindPreviewNavigation(canvas, camera, { resetView, zoom, panByPixels, redraw: update });
   const resizeObserver = new ResizeObserver(update);
   resizeObserver.observe(canvas);
   previewLifetime.signal.addEventListener('abort', () => {
@@ -895,14 +925,7 @@ function createPreviewFraming({ canvas, space, ship: initialShip, fitting, circu
   const initialFov = camera.fov;
   let hullCorners = hullBoundingCorners(ship);
 
-  const viewMatrix = new Float32Array(16);
-  const panByPixels = (x, y) => {
-    camera.GetView(viewMatrix);
-    const unitsPerPixel = 2 * camera.distance * Math.tan(camera.fov * Math.PI / 360) / canvas.clientHeight;
-    const dx = x * unitsPerPixel;
-    const dy = y * unitsPerPixel;
-    camera.poi = camera.poi.map((value, axis) => value - dx * viewMatrix[axis * 4] + dy * viewMatrix[axis * 4 + 1]);
-  };
+  const panByPixels = createCameraPan(canvas, camera);
   let viewAdjusted = false;
   let defaultPose;
   const resetView = () => {
@@ -1026,6 +1049,9 @@ function createPreviewFraming({ canvas, space, ship: initialShip, fitting, circu
     context.drawImage(canvas, 0, 0, snapshot.width, snapshot.height);
     return readShipMaskBounds(snapshot, context, frameStarDisc ? 0.72 : frameLavaDisc ? 0.24 : 0);
   };
+  // Ship View reserves space for the two overlays while the sky fills the whole canvas.
+  let centerX = 0.5;
+  let availableWidth = 1;
   const silhouetteFraming = ({ width, height, left, right, top, bottom, radialReach }) => ({
     widthFill: (right - left + 1) / width,
     heightFill: (bottom - top + 1) / height,
@@ -1039,8 +1065,10 @@ function createPreviewFraming({ canvas, space, ship: initialShip, fitting, circu
   const scaleTolerance = (fitting ? fittingFrame?.scaleTolerance : undefined) ?? (objectPreview && circular ? 0.025 : 0.035);
   const framingScale = (fill, reach) => Math.min(TARGET_HULL_FILL / fill, MAX_HULL_REACH / reach);
   const canvasAspect = () => canvas.clientWidth / canvas.clientHeight;
-  // A circular viewport can retain its aspect ratio while its edge pixels move.
-  const framingSize = () => circular ? Math.round(Math.max(canvas.clientWidth, canvas.clientHeight) * devicePixelRatio) : 0;
+  // At the same aspect ratio, both ring clearance and page overlays can change.
+  const framingSize = () => circular
+    ? Math.round(Math.max(canvas.clientWidth, canvas.clientHeight) * devicePixelRatio)
+    : availableWidth < 1 ? canvas.clientWidth : 0;
   let calibratedFrame;
   const calibratedAspects = new Map();
   let pendingFraming;
@@ -1076,7 +1104,7 @@ function createPreviewFraming({ canvas, space, ship: initialShip, fitting, circu
         return;
       }
       const silhouette = silhouetteFraming(bounds);
-      const fill = Math.max(silhouette.widthFill, silhouette.heightFill);
+      const fill = Math.max(silhouette.widthFill / availableWidth, silhouette.heightFill);
       const reach = circular ? silhouette.radialReach : Math.max(silhouette.horizontalReach, silhouette.verticalReach);
       const scale = framingScale(fill, reach);
       if (!previousSample || (pass < 8 && (
@@ -1087,14 +1115,17 @@ function createPreviewFraming({ canvas, space, ship: initialShip, fitting, circu
       }
       const needsScaleAdjustment = Math.abs(scale - 1) > scaleTolerance || reach > MAX_HULL_REACH + 0.02;
       const canImproveCenter = scale * fill < 0.77 && reach > fill + 0.10 && request.centeringPasses < 2;
-      const shouldCenter = canImproveCenter && (needsScaleAdjustment || objectPreview || (circular && !fitting));
+      const horizontalError = centerX - (bounds.left + bounds.right + 1) / (2 * bounds.width);
+      const alignToPanels = availableWidth < 1 && !needsScaleAdjustment &&
+        Math.abs(horizontalError) > 0.006 && request.centeringPasses < 3;
+      const shouldCenter = alignToPanels || (canImproveCenter && (needsScaleAdjustment || objectPreview || (circular && !fitting)));
       if (pass < 10 && (needsScaleAdjustment || shouldCenter)) {
         // Center a lopsided silhouette before zooming further, then measure the result.
         if (shouldCenter) {
           request.centeringPasses++;
-          const { width, height, left, right, top, bottom } = bounds;
-          panByPixels((0.5 - (left + right + 1) / (2 * width)) * canvas.clientWidth * 0.6,
-            (0.5 - (top + bottom + 1) / (2 * height)) * canvas.clientHeight * 0.6);
+          const { height, top, bottom } = bounds;
+          const verticalError = (0.5 - (top + bottom + 1) / (2 * height)) * 0.6;
+          panByPixels(horizontalError * canvas.clientWidth * (alignToPanels ? 0.9 : 0.6), verticalError * canvas.clientHeight);
         } else {
           const slope = Math.tan(camera.fov * Math.PI / 360);
           camera.fov = Math.atan(slope / (reach >= 0.99 ? Math.min(scale, 0.88) : scale)) * 360 / Math.PI;
@@ -1137,7 +1168,7 @@ function createPreviewFraming({ canvas, space, ship: initialShip, fitting, circu
       } else if (calibratedFrame) {
         const { pose, aspect: previousAspect, silhouette } = calibratedFrame;
         const widthRatio = previousAspect / aspect;
-        const scale = framingScale(Math.max(silhouette.widthFill * widthRatio, silhouette.heightFill),
+        const scale = framingScale(Math.max(silhouette.widthFill * widthRatio / availableWidth, silhouette.heightFill),
           circular ? silhouette.radialReach * Math.max(1, widthRatio)
             : Math.max(silhouette.horizontalReach * widthRatio, silhouette.verticalReach));
         const slope = Math.tan(pose.fov * Math.PI / 360);
@@ -1169,7 +1200,7 @@ function createPreviewFraming({ canvas, space, ship: initialShip, fitting, circu
     }, { signal: previewLifetime.signal });
   }
   const markAdjusted = () => { viewAdjusted = true; };
-  for (const event of ['pointerdown', 'wheel', 'keydown']) canvas.addEventListener(event, markAdjusted);
+  for (const event of ['pointerdown', 'wheel', 'keydown']) canvas.addEventListener(event, markAdjusted, { capture: true });
   const resizeObserver = new ResizeObserver(() => {
     if (!viewAdjusted && canvas.clientWidth && canvas.clientHeight) framePageHull();
   });
@@ -1189,9 +1220,39 @@ function createPreviewFraming({ canvas, space, ship: initialShip, fitting, circu
     try {
       return withHullMask(480, (snapshot, context) => {
         rendered = true;
-        for (const distanceScale of [1, 1.12, 1.26, 1.42, 1.62, 1.85]) {
+        const distances = frameStarDisc ? [1.42, 1.62, 1.85] : [1, 1.12, 1.26, 1.42, 1.62, 1.85];
+        for (const distanceScale of distances) {
           restorePose({ ...defaultPose, distance: defaultPose.distance * distanceScale });
-          const bounds = renderHullMask(snapshot, context);
+          let bounds = renderHullMask(snapshot, context);
+          if (frameStarDisc || (frameLavaDisc && previewParams.has('objectSnapshot'))) {
+            // Glowing shaders can write black as opaque. Preserve the glow as coverage
+            // and give it room to fade before the edge of the thumbnail.
+            const pixels = context.getImageData(0, 0, snapshot.width, snapshot.height);
+            const { data, width, height } = pixels;
+            const centerX = (bounds.left + bounds.right) / 2;
+            const centerY = (bounds.top + bounds.bottom) / 2;
+            const limit = Math.min(centerX, centerY, width - 1 - centerX, height - 1 - centerY) - 10;
+            const fadeStart = limit * 0.55;
+            const corners = [0, (width - 1) * 4, (height - 1) * width * 4, (width * height - 1) * 4];
+            const background = Math.max(...corners.map(i => Math.max(data[i], data[i + 1], data[i + 2]) * data[i + 3] / 255));
+            for (let y = 0; y < height; y++) {
+              for (let x = 0; x < width; x++) {
+                const i = (y * width + x) * 4;
+                const intensity = Math.max(data[i], data[i + 1], data[i + 2]);
+                const radius = Math.hypot(x - centerX, y - centerY);
+                const fade = Math.max(0, Math.min(1, (limit - radius) / (limit - fadeStart)));
+                const opaqueIntensity = data[i + 3] * intensity / 255;
+                const coverage = Math.max(0, opaqueIntensity - background - 4) / Math.max(1, 251 - background);
+                data[i + 3] = Math.round(255 * coverage * fade * fade * (3 - 2 * fade));
+                if (!data[i + 3]) continue;
+                for (let channel = 0; channel < 3; channel++) {
+                  data[i + channel] = Math.round(data[i + channel] * 255 / intensity);
+                }
+              }
+            }
+            context.putImageData(pixels, 0, 0);
+            bounds = readShipMaskBounds(snapshot, context);
+          }
           const image = cropShipSnapshot(snapshot, bounds);
           if (image) return image;
         }
@@ -1219,6 +1280,20 @@ function createPreviewFraming({ canvas, space, ship: initialShip, fitting, circu
     }
     if (!viewAdjusted) framePageHull();
   };
+  if (!fitting && !objectPreview && !circular && parent !== window) {
+    window.addEventListener('message', event => {
+      if (event.source !== parent || (event.origin !== location.origin && event.origin !== 'null') ||
+          event.data?.type !== 'ship-preview-layout') return;
+      const { left, right } = event.data;
+      const width = canvas.clientWidth;
+      if (!width || !(left >= 0 && left < width && right >= 0 && right < width)) return;
+      centerX = 0.5 + (left - right) / (2 * width);
+      // Leave a usable model even when the two columns nearly meet.
+      availableWidth = Math.max(0.25, 1 - (left + right) / width);
+      if (!viewAdjusted) framePageHull();
+    }, { signal: previewLifetime.signal });
+    parent.postMessage('ship-preview-layout', '*');
+  }
   const changeHull = (nextShip, { sameSilhouette, settleMs }) => {
     const boundsChanged = ship.GetGeometryResource() !== nextShip.GetGeometryResource();
     const reuseCalibration = sameSilhouette && !settleMs && !boundsChanged && !viewAdjusted && !pendingFraming &&
@@ -1297,6 +1372,13 @@ const previewNebulae = {
   minmatar: 'res:/dx9/scene/universe/m01_cube_lowdetail.dds'
 };
 
+async function fetchNebulaEffect(nebula, sky) {
+  const [texture, { backgroundEffect: effect }] = await Promise.all([tw2.Fetch(nebula), sky]);
+  if (!texture?.IsGood()) throw new Error('The nebula texture did not load.');
+  if (!effect) throw new Error('The nebula effect is missing.');
+  return effect;
+}
+
 async function loadPreviewSky(space, initialBackground, fitting, defaultBackground, { onBackgroundReady, rememberOnSelection = false } = {}) {
   const { signal } = previewLifetime;
   if (signal.aborted) return;
@@ -1317,10 +1399,8 @@ async function loadPreviewSky(space, initialBackground, fitting, defaultBackgrou
       if (choice !== activeBackground) {
         status.textContent = 'Loading background…';
         const nebula = previewNebulae[choice];
-        const [texture, { backgroundEffect: effect }] = await Promise.all([tw2.Fetch(nebula), fittingSky]);
+        const effect = await fetchNebulaEffect(nebula, fittingSky);
         if (signal.aborted || request !== latestRequest) return;
-        if (!texture?.IsGood()) throw new Error('The nebula texture did not load.');
-        if (!effect) throw new Error('The nebula effect is missing.');
         effect.SetTextures({ NebulaMap: nebula });
         if (!backgroundEffect) {
           await tw2.Watch(effect);
@@ -1641,7 +1721,7 @@ async function showShipPreview(shipId, fitting, capture, background, subsystems,
   });
   if (assembly) watchTenguSubsystems(assembly, variant, scene, effectsReady, shipId, configuration, framing.reframe);
   const previewReady = effectsReady.then(async () => {
-    if (!fitting && !configuration.planet && !configuration.sceneObject && await captureRequested) {
+    if (!fitting && !configuration.sceneObject && await captureRequested) {
       try {
         await Promise.race([tw2.Watch(ship.wrapped), new Promise(resolve => setTimeout(resolve, 3000))]).catch(() => {});
         if (previewLifetime.signal.aborted) return;
@@ -1653,11 +1733,14 @@ async function showShipPreview(shipId, fitting, capture, background, subsystems,
           image = framing.captureSnapshot();
         }
         if (image?.startsWith('data:image/webp;base64,')) {
+          if (previewParams.has('objectSnapshot')) window.eveCapturedObjectSnapshot = image;
           parent.postMessage({ type: 'ship-preview-snapshot', image }, '*');
         } else if (previewParams.has('audit')) {
+          if (previewParams.has('objectSnapshot')) window.eveCapturedObjectSnapshot = 'failed';
           parent.postMessage({ type: 'ship-preview-snapshot-empty' }, '*');
         }
       } catch (error) {
+        if (previewParams.has('objectSnapshot')) window.eveCapturedObjectSnapshot = 'failed';
         console.warn('Ship snapshot could not be captured', error);
       }
     }
@@ -1670,12 +1753,14 @@ async function showShipPreview(shipId, fitting, capture, background, subsystems,
 }
 
 function displayShipPreview(shipId, fitting, capture, background, subsystems, defaultBackground, skinId) {
+  document.documentElement.toggleAttribute('data-ship-view', !fitting && !shipId.startsWith('object-'));
   document.documentElement.toggleAttribute('data-hide-controls',
     new URLSearchParams(location.search).get('hideControls') === '1');
   void showShipPreview(shipId, fitting, capture, background, subsystems, defaultBackground, skinId).catch(error => {
     stopInitialResourcePump?.();
     if (previewLifetime.signal.aborted) return;
     console.warn('Ship client shader preview failed', error);
+    if (previewParams.has('objectSnapshot')) window.eveCapturedObjectSnapshot = 'failed';
     parent.postMessage('ship-preview-error', '*');
   });
 }
@@ -1729,10 +1814,16 @@ window.addEventListener('pagehide', event => {
   if (gl && !gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext();
 });
 const warmingUp = previewParams.get('warm') === '1';
+const solarScene = previewParams.get('solar') === '1';
 const requestedShipId = previewParams.get('ship') || 'impairor';
 let engineReady;
-if (warmingUp || !requestedShipId.startsWith('object-')) engineReady = initializeShipPreview();
-if (warmingUp) {
+if (!solarScene && (warmingUp || !requestedShipId.startsWith('object-'))) engineReady = initializeShipPreview();
+if (solarScene) {
+  void import('./solar-system-preview.js').then(({ installSolarScene }) => installSolarScene({
+    initializeShipPreview, loadPreviewConfiguration, bindPreviewNavigation, createCameraPan, fetchNebulaEffect,
+    signal: previewLifetime.signal, setFrame(render) { renderSolarFrame = render; }
+  })).catch(() => parent.postMessage({ type: 'solar-scene-error' }, '*'));
+} else if (warmingUp) {
   const selectShip = event => {
     if (event.source !== parent || event.origin !== location.origin ||
         event.data?.type !== 'ship-preview-start' || typeof event.data.shipId !== 'string') return;

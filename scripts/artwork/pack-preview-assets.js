@@ -36,8 +36,9 @@ async function main() {
   const packs = [];
   const resourceFolder = `${preview}/resources/`;
   const resources = JSON.parse(fs.readFileSync(path.join(root, preview, 'resources.json'), 'utf8'));
-  const missing = [...new Set(Object.values(resources))].sort().filter(key => {
-    if (!/^[a-f0-9]{2}\/[a-f0-9]{16}_[a-f0-9]{32}$/.test(key)) throw new Error(`Invalid resource key: ${key}`);
+  const indexed = new Set(Object.values(resources));
+  const missing = [...indexed].sort().filter(key => {
+    if (!/^([a-f0-9]{2})\/\1[a-f0-9]{14}_[a-f0-9]{32}$/.test(key)) throw new Error(`Invalid resource key: ${key}`);
     return !fs.existsSync(path.join(root, resourceFolder, key));
   });
   let pack;
@@ -52,7 +53,18 @@ async function main() {
     pack.estimatedBytes += estimatedBytes;
     pack.inputBytes += file.bytes;
   };
-  for (const file of listFiles(desktop ? resourceFolder.slice(0, -1) : preview)) add(file, false);
+  for (const file of listFiles(desktop ? resourceFolder.slice(0, -1) : preview)) {
+    if (file.relative.startsWith(resourceFolder)) {
+      // A client update can leave old versions in the workspace. Only distribute
+      // the version the viewer will request, and check it before archiving it.
+      const key = file.relative.slice(resourceFolder.length);
+      if (!indexed.has(key)) continue;
+      if (!plan && createHash('md5').update(fs.readFileSync(path.join(root, file.relative))).digest('hex') !== key.split('_').at(-1)) {
+        throw new Error(`Bundled resource checksum differs: ${key}`);
+      }
+    }
+    add(file, false);
+  }
   if (client) {
     for (const key of missing) {
       const filename = path.join(client, key);
@@ -91,6 +103,7 @@ async function main() {
     }
     manifest.packs.push(entry);
   }
+  if (desktop && !plan) await require('./index-desktop-packs').indexDesktopPacks(output, manifest);
   const report = JSON.stringify(manifest, null, 2) + '\n';
   if (plan) process.stdout.write(report);
   else fs.writeFileSync(path.join(output, 'manifest.json'), report);

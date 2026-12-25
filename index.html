@@ -28,7 +28,7 @@
   <script src="data/skills.js" defer></script>
   <script src="data/ship_type_ids.js" defer></script>
   <script src="data/ship-long-axes.js" defer></script>
-  <script src="data/ship-data.js?v=client-skill-order" defer></script>
+  <script src="data/ship-data.js?v=local-attribute-labels" defer></script>
   <script src="data/ship-hull-labels.js" defer></script>
   <script src="data/ship-quotes.js" defer></script>
   <script src="data/celestial-viewer.js" defer></script>
@@ -45,7 +45,7 @@
   <script src="js/catalogue.js?v=bundled-blueprint-icons" defer></script>
   <script src="js/ship-model.js?v=latest-preview-timing" defer></script>
   <script src="js/combat-feed.js" defer></script>
-  <script src="js/renderer.js?v=local-browser-api" defer></script>
+  <script src="js/renderer.js?v=local-attribute-labels" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -103,74 +103,72 @@
     </footer>
 
   </div>
-  <dialog id="character-profiles" class="profile-dialog" aria-labelledby="character-profiles-title">
+  <dialog id="character-profiles" class="profile-dialog" aria-labelledby="character-profiles-title" closedby="any">
     <header class="profile-heading">
       <h2 id="character-profiles-title">Character Profiles</h2>
-      <form method="dialog"><button type="submit" class="quiet-button">Close</button></form>
-    </header>
-    <div id="linked-character-controls" hidden>
-      <p id="character-sign-in-hint" class="subhead profile-description">Connect an EVE pilot to load their skills and training queue.</p>
-      <div class="profile-actions profile-connect-actions">
+      <div id="linked-character-controls" class="profile-actions" hidden>
         <button id="connect-eve-character" class="primary-button" type="button">Connect EVE Character</button>
-        <button id="open-character-lookup" class="quiet-button" type="button" aria-haspopup="dialog" aria-controls="character-lookup-dialog" hidden>Look up a public character</button>
         <button id="cancel-eve-sign-in" class="quiet-button" type="button" hidden>Cancel sign-in</button>
       </div>
-    </div>
+    </header>
+    <p id="character-sign-in-hint" class="subhead profile-description" hidden></p>
     <div id="character-desktop-note" hidden>
       <p class="subhead profile-description">To connect an EVE pilot, run <code>npm run browser</code> from the app folder, then use the browser page it opens. Opening <code>index.html</code> directly cannot handle sign-in.</p>
       <a class="quiet-button profile-browser-link" href="http://127.0.0.1:47654/">Open Browser App</a>
     </div>
     <div id="active-character-controls" class="profile-section" hidden>
-      <label id="active-character-label" class="field" for="active-character-profile" hidden>Active pilot</label>
-      <div class="profile-actions">
-        <h3 id="active-character-name" class="profile-pilot-name" hidden></h3>
-        <select id="active-character-profile" hidden></select>
-        <button id="refresh-character-profile" class="quiet-button" type="button" hidden>Refresh</button>
-        <button id="update-character-permissions" class="quiet-button" type="button" hidden>Update EVE Permissions</button>
-        <button id="remove-character-profile" class="quiet-button" type="button" hidden>Disconnect</button>
+      <div id="character-profile-summary" class="profile-summary-content">
+        <div class="profile-summary-pilot">
+          <div class="profile-pilot-portrait">
+            <img id="active-character-portrait" width="112" height="112" alt="" referrerpolicy="no-referrer">
+            <div id="active-character-clone"></div>
+          </div>
+          <div class="profile-actions">
+            <button id="refresh-character-profile" class="quiet-button" type="button" hidden>Refresh</button>
+            <button id="remove-character-profile" class="quiet-button" type="button" hidden>Disconnect</button>
+          </div>
+        </div>
+        <div class="profile-summary-stats">
+          <div class="profile-pilot-heading">
+            <div class="profile-pilot-picker">
+              <h3 id="active-character-name" class="profile-pilot-name"></h3>
+              <select id="active-character-profile" aria-label="Active pilot" hidden></select>
+            </div>
+            <p id="character-profile-synced" class="subhead"></p>
+          </div>
+          <dl class="profile-details profile-organizations"></dl>
+          <dl class="profile-details profile-attributes"></dl>
+        </div>
       </div>
-      <div id="character-profile-summary"></div>
+      <button id="update-character-permissions" class="quiet-button" type="button" hidden>Update EVE Permissions</button>
     </div>
     <p id="character-profile-status" class="subhead" role="status"></p>
     <section class="profile-section">
-      <div class="app-settings-heading">
-        <h3>App settings</h3>
-        <div id="market-price-status" class="market-price-status">
-          <span>Market prices</span>
-          <span id="market-price-status-text" role="status">Checking…</span>
-          <time id="market-price-updated" hidden></time>
-        </div>
-      </div>
+      <h3 class="app-settings-heading">App settings</h3>
       <div id="model-packs-settings" hidden>
-        <h4>Model packs location</h4>
-        <p id="model-packs-location" class="subhead" role="status"></p>
         <div class="profile-actions">
-          <button id="install-model-packs" class="quiet-button" type="button" hidden>Install model packs</button>
-          <button id="move-model-packs" class="quiet-button" type="button">Move model packs</button>
-          <button id="open-model-packs" class="quiet-button" type="button" hidden>Open model packs folder</button>
+          <button id="check-model-packs" class="quiet-button" type="button" hidden>Install model pack</button>
+          <button id="move-model-packs" class="quiet-button" type="button">Move model pack</button>
+          <button id="open-model-packs" class="quiet-button" type="button" hidden>Model pack folder</button>
         </div>
+        <p id="model-packs-location" class="subhead" role="status"></p>
         <progress id="model-packs-progress" aria-label="Model packs download progress" max="100" hidden></progress>
         <p id="model-packs-install-status" class="subhead" role="status" hidden></p>
+        <button id="install-model-packs" class="quiet-button" type="button" hidden>Download and install</button>
         <p id="model-packs-transfer" class="subhead" hidden></p>
+        <hr>
       </div>
     </section>
-    <div id="app-update-settings" class="app-settings-row" hidden>
-      <button id="check-app-updates" class="quiet-button" type="button" hidden>Check for updates</button>
-      <span id="app-version" class="subhead" hidden></span>
+    <div id="app-update-settings" class="app-settings-row">
+      <button id="check-app-updates" class="quiet-button" type="button" hidden>Update EVE Database</button>
+      <div class="app-settings-badges">
+        <div id="market-price-status" class="settings-badge" role="status" title="Checking ESI prices…">
+          ESI Prices
+          <span id="market-price-status-text" class="sr-only">Checking…</span>
+        </div>
+        <span id="app-version" class="settings-badge" role="status" hidden></span>
+      </div>
     </div>
-  </dialog>
-  <dialog id="character-lookup-dialog" class="profile-dialog" aria-labelledby="character-lookup-title">
-    <header class="profile-heading">
-      <h2 id="character-lookup-title">Look up a public character</h2>
-      <form method="dialog"><button class="quiet-button" type="submit">Close</button></form>
-    </header>
-    <form id="lookup-character-profile" class="profile-actions">
-      <label class="sr-only" for="eve-pilot-name">Exact pilot name</label>
-      <input id="eve-pilot-name" maxlength="64" placeholder="Exact pilot name" required autofocus>
-      <button class="quiet-button" type="submit">Look up</button>
-    </form>
-    <p id="character-lookup-status" class="subhead" role="status"></p>
-    <div id="public-character-profile"></div>
   </dialog>
   <svg class="skillbook-palette" width="0" height="0" aria-hidden="true">
     <defs>

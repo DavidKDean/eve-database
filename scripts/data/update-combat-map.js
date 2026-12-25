@@ -48,7 +48,9 @@ const systems = read(systemsFile).map(system => {
     hasPosition ? Math.round(y / unit) : null, Boolean(position2D), Number(securityStatus.toFixed(2)),
     system.planetIDs?.length ?? 0, system.stargateIDs?.length ?? 0, system.constellationID,
     stars.get(system.starID) ?? null, planets?.counts ?? null,
-    planets?.radius ? Number((planets.radius / astronomicalUnit).toFixed(1)) : null];
+    planets?.radius ? Number((planets.radius / astronomicalUnit).toFixed(1)) : null,
+    position && [position.x, position.y, position.z].every(Number.isFinite)
+      ? [position.x, position.y, -position.z].map(value => Math.round(value / unit)) : null];
 });
 const gates = read(gatesFile).flatMap(gate =>
   gate.solarSystemID < gate.destination.solarSystemID ? [[gate.solarSystemID, gate.destination.solarSystemID]] : []);

@@ -39,6 +39,15 @@ function renderTrainingSkill(skill, level, learnedRank, status) {
     </div>`;
 }
 
+function trainingRowDuration(step) {
+  return step.minutes === null ? 'Estimate unavailable' : formatTrainingDuration(step.minutes);
+}
+
+function sameTrainingRow(a, b) {
+  return a.skill === b.skill && a.previous === b.previous && a.level === b.level &&
+    a.goalIndex === b.goalIndex && a.status === b.status && a.minutes === b.minutes;
+}
+
 function renderTrainingRows(plan, orderRows) {
   return orderRows.map(step => {
     const { goalIndex } = step;
@@ -48,7 +57,7 @@ function renderTrainingRows(plan, orderRows) {
     return `<li${editable ? ` data-training-goal="${goalIndex}"` : ''}>
     ${renderTrainingSkill(step.skill, step.level, step.previous,
       step.status ?? (editable ? startingLevel : `Prerequisite · ${startingLevel}`))}
-    <span class="training-duration">${step.minutes === null ? 'Estimate unavailable' : formatTrainingDuration(step.minutes)}</span>
+    <span class="training-duration">${trainingRowDuration(step)}</span>
     ${editable ? `<div class="training-goal-actions">
       ${moveable ? '<span class="training-goal-handle" draggable="true" title="Drag to reorder" aria-hidden="true">⠿</span>' : ''}
       <button class="quiet-button" type="button" data-goal-action="up" aria-label="Move goal up"${goalIndex === 0 ? ' disabled' : ''}>↑</button>
@@ -131,7 +140,6 @@ function renderSkillTraining() {
   const savePlan = next => saveTrainingPlan(next, profileId);
   const progress = new Map(pilot.skills.map(skill => [skill.id, skill]));
   let estimate = calculateTrainingPlan(plan, pilot, progress);
-  let goalMarkup = renderTrainingRows(plan, estimate.orderRows);
   trainingPresetGoals ??= resolveTrainingPresets();
   const needsLevel = ({ id, level }) => (progress.get(id)?.trainedRank ?? 0) < level;
   const presetComplete = key => {
@@ -159,7 +167,7 @@ function renderSkillTraining() {
           </div>
         </div>
         <div class="training-list-wrap">
-          <div id="training-goal-list">${renderTrainingSteps(goalMarkup, estimate.incompleteEstimate)}</div>
+          <div id="training-goal-list">${renderTrainingSteps(renderTrainingRows(plan, estimate.orderRows), estimate.incompleteEstimate)}</div>
           ${estimate.steps.length ? `
             <p class="subhead" id="training-export-status" role="status"></p>
             <label class="field" id="training-export-field" hidden>Skill plan text
@@ -294,20 +302,19 @@ function renderSkillTraining() {
     plan = next;
     estimate = calculateTrainingPlan(plan, pilot, progress);
     estimateSummary.textContent = trainingOrderSummary(estimate);
-    return renderTrainingRows(plan, estimate.orderRows);
   }
   databaseContent.querySelector('#training-rate').addEventListener('click', event => {
     const index = trainingRateModes.indexOf(plan.rate);
     const next = { ...plan, rate: trainingRateModes[(index + 1) % trainingRateModes.length] };
     if (!savePlan(next)) return;
-    goalMarkup = refreshPlanEstimate(next);
+    refreshPlanEstimate(next);
     const button = event.currentTarget;
     const name = trainingRateNames[plan.rate];
     button.textContent = `Estimate: ${name}`;
     button.setAttribute('aria-label', `Training estimate mode: ${name}. Click to cycle.`);
     databaseContent.querySelectorAll('.training-steps .training-duration').forEach((duration, index) => {
-      const { minutes } = estimate.orderRows[index];
-      duration.textContent = minutes === null ? 'Estimate unavailable' : formatTrainingDuration(minutes);
+      const value = trainingRowDuration(estimate.orderRows[index]);
+      if (duration.textContent !== value) duration.textContent = value;
     });
   });
   copyQueueButton.addEventListener('click', () => {
@@ -337,24 +344,25 @@ function renderSkillTraining() {
     goals.splice(to, 0, goal);
     const next = { ...plan, goals };
     if (!savePlan(next)) return false;
-    const nextMarkup = refreshPlanEstimate(next);
+    const previousRows = estimate.orderRows;
+    refreshPlanEstimate(next);
+    const nextRows = estimate.orderRows;
     const list = goalList.firstElementChild;
     // Keep the common prefix and suffix mounted when a move changes only part of the order.
     let start = 0;
-    let oldEnd = goalMarkup.length;
-    let newEnd = nextMarkup.length;
-    while (start < oldEnd && start < newEnd && goalMarkup[start] === nextMarkup[start]) start++;
-    while (oldEnd > start && newEnd > start && goalMarkup[oldEnd - 1] === nextMarkup[newEnd - 1]) {
+    let oldEnd = previousRows.length;
+    let newEnd = nextRows.length;
+    while (start < oldEnd && start < newEnd && sameTrainingRow(previousRows[start], nextRows[start])) start++;
+    while (oldEnd > start && newEnd > start && sameTrainingRow(previousRows[oldEnd - 1], nextRows[newEnd - 1])) {
       oldEnd--;
       newEnd--;
     }
     const replaced = [...list.children].slice(start, oldEnd);
-    const markup = nextMarkup.slice(start, newEnd).join('');
+    const markup = renderTrainingRows(plan, nextRows.slice(start, newEnd)).join('');
     const following = list.children[oldEnd];
     if (following) following.insertAdjacentHTML('beforebegin', markup);
     else list.insertAdjacentHTML('beforeend', markup);
     for (const row of replaced) row.remove();
-    goalMarkup = nextMarkup;
     const exportField = databaseContent.querySelector('#training-export-field');
     if (exportField) {
       exportField.hidden = true;
@@ -407,11 +415,16 @@ function setupTrainingGoalDrag(list, moveGoal) {
   }
 
   function insertionIndex(y) {
-    const index = rows.findIndex(row => {
-      const { top, height } = row.getBoundingClientRect();
-      return y < top + height / 2;
-    });
-    return index < 0 ? rows.length : index;
+    // Read current positions so page scrolling and wrapped rows stay accurate during a drag.
+    let low = 0;
+    let high = rows.length;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      const { top, height } = rows[mid].getBoundingClientRect();
+      if (y < top + height / 2) high = mid;
+      else low = mid + 1;
+    }
+    return low;
   }
 
   list.addEventListener('dragstart', event => {
@@ -430,12 +443,15 @@ function setupTrainingGoalDrag(list, moveGoal) {
     if (!draggedRow) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
-    clearDropIndicator();
     const index = insertionIndex(event.clientY);
     const from = Number(draggedRow.dataset.trainingGoal);
-    if (index === from || index === from + 1) return;
-    dropRow = rows[index] ?? rows.at(-1);
-    dropRow.classList.add(index === rows.length ? 'drop-after' : 'drop-before');
+    if (index === from || index === from + 1) return clearDropIndicator();
+    const target = rows[index] ?? rows.at(-1);
+    const indicator = index === rows.length ? 'drop-after' : 'drop-before';
+    if (target === dropRow && target.classList.contains(indicator)) return;
+    clearDropIndicator();
+    dropRow = target;
+    dropRow.classList.add(indicator);
   });
 
   list.addEventListener('dragleave', event => {

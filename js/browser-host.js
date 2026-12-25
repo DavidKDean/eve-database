@@ -18,11 +18,11 @@ const staticFiles = new Set([
   'index.html', 'index.bundled.html', 'css/styles.css', 'js/character-profiles.js', 'js/renderer.js',
   'js/market-prices.js', 'js/ship-tree.js', 'js/catalogue.js', 'js/industry.js',
   'js/fitting-calculations.js', 'js/ship-fitting.js', 'js/skill-training.js', 'js/training-plans.js',
-  'js/ship-model.js', 'js/ship-preview-preload.js', 'js/combat-map.js', 'js/combat-feed.js',
+  'js/ship-model.js', 'js/ship-preview-preload.js', 'js/combat-map.js', 'js/combat-feed.js', 'js/solar-system-view.js',
   'js/combat-killmail.js', 'js/fitting-shared.js', 'js/object-viewer.js', 'js/masteries.js',
   'js/skills-directory.js', 'js/ships-directory.js', ...generatedScripts
 ]);
-const apiActions = new Set(['load', 'cancel', 'refresh', 'disconnect', 'lookup', 'list-fittings', 'save-fitting', 'delete-fitting']);
+const apiActions = new Set(['load', 'cancel', 'refresh', 'disconnect', 'list-fittings', 'save-fitting', 'delete-fitting', 'send-route', 'pilot-location']);
 const contentTypes = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -80,6 +80,8 @@ function startBrowserHost(directory, runCharacterAction, serveShipPreview, runLo
     let result = { error: 'Request denied.' };
     if (action === 'app-version' && appSettings) {
       result = { data: appSettings.version };
+    } else if (action === 'app-version-status' && appSettings?.getVersionStatus) {
+      result = { data: await appSettings.getVersionStatus() };
     } else if (action === 'open-model-packs' && appSettings) {
       await appSettings.openModelPacks();
       result = { data: true };
@@ -87,10 +89,12 @@ function startBrowserHost(directory, runCharacterAction, serveShipPreview, runLo
       result = { data: await appSettings.modelPacksLocation() };
     } else if (action === 'move-model-packs' && appSettings?.moveModelPacks) {
       result = await appSettings.moveModelPacks();
+    } else if (action === 'check-model-packs' && appSettings?.modelPackInstaller) {
+      result = { data: appSettings.modelPackInstaller.check() };
     } else if (action === 'install-model-packs' && appSettings?.modelPackInstaller) {
-      result = { data: appSettings.modelPackInstaller.start() };
+      result = { data: appSettings.modelPackInstaller.apply(value) };
     } else if (action === 'model-packs-progress' && appSettings?.modelPackInstaller) {
-      result = { data: appSettings.modelPackInstaller.status() };
+      result = { data: await appSettings.modelPackInstaller.settingsStatus() };
     } else if (action === 'combat-map' && combatActivity) {
       result = await combatActivity(value);
     } else if (action === 'local-fits' && runLocalFitAction) {

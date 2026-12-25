@@ -1,4 +1,4 @@
-const { app, dialog, shell } = require('electron');
+const { app, dialog, net, shell } = require('electron');
 const { existsSync } = require('node:fs');
 const path = require('node:path');
 
@@ -7,6 +7,27 @@ function createAppSettings(modelPacks) {
   let failure;
   let updater;
   let progressWindow;
+
+  // Reading the public release is silent, even when the desktop updater has no feed.
+  async function getVersionStatus() {
+    try {
+      const response = await net.fetch('https://api.github.com/repos/DavidKDean/eve-database/releases/latest', {
+        cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(8000)
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        return null;
+      }
+      const release = await response.json();
+      const latest = /^v(\d+\.\d+\.\d+)$/.exec(release.tag_name)?.[1];
+      const version = app.getVersion();
+      if (!latest || release.draft || release.prerelease || !/^\d+\.\d+\.\d+$/.test(version)) return null;
+      const outdated = version.localeCompare(latest, 'en', { numeric: true }) < 0;
+      return { latest, outdated };
+    } catch {
+      return null;
+    }
+  }
 
   async function checkForUpdates(window) {
     if (busy) return;
@@ -90,7 +111,7 @@ function createAppSettings(modelPacks) {
     }
   }
 
-  return { checkForUpdates, openModelPacks, moveModelPacks, modelPacksLocation: modelPacks.directory };
+  return { getVersionStatus, checkForUpdates, openModelPacks, moveModelPacks, modelPacksLocation: modelPacks.directory };
 }
 
 module.exports = { createAppSettings };

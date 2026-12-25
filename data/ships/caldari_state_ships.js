@@ -190,7 +190,7 @@ window.shipCatalogSeed.push(
         { group: 'Drones', values: [['Drone capacity', '5 m³'], ['Drone bandwidth', '5 Mbit/sec']] },
         { group: 'Inventory', values: [['Volume', '15,000.0 m³ (2,500.0 m³ Packaged)'], ['Capacity', '125 m³']] },
         { group: 'Electronic Resistances', values: [['Capacitor Warfare Resistance', '0%'], ['Sensor Warfare Resistance', '0%'], ['Stasis Webifier Resistance', '0%'], ['Weapon Disruption Resistance', '0%']] },
-        { group: 'Fitting', values: [['CPU Output', '135.0 tf'], ['Powergrid Output', '23.0 MW'], ['Turret Hardpoints', '2'], ['Launcher Hardpoints', '2'], ['High Power Slots', '2'], ['Medium Power Slots', '2'], ['Low Power Slots', '2'], ['Drones', '5.0 m³']] }
+        { group: 'Fitting', values: [['CPU Output', '135.0 tf'], ['Powergrid Output', '23.0 MW'], ['Turret Hardpoints', '2'], ['Launcher Hardpoints', '2'], ['High Power Slots', '2'], ['Medium Power Slots', '2'], ['Low Power Slots', '2']] }
       ],
       summary: [
         'The Ibis is the Caldari Corvette. This ship is given free of charge to Caldari players who click on the “Board my Corvette” button while docked in a station. It has no blueprint and cannot be manufactured or reprocessed.',
@@ -330,7 +330,7 @@ window.shipCatalogSeed.push(
         { group: 'Drones', values: [['Drone capacity', '35 m³'], ['Drone bandwidth', '15 Mbit/sec']] },
         { group: 'Inventory', values: [['Volume', '18,900.0 m³ (2,500.0 m³ Packaged)'], ['Capacity', '400 m³']] },
         { group: 'Electronic Resistances', values: [['Capacitor Warfare Resistance', '0%'], ['Sensor Warfare Resistance', '0%'], ['Stasis Webifier Resistance', '0%'], ['Weapon Disruption Resistance', '0%']] },
-        { group: 'Fitting', values: [['CPU Output', '260.0 tf'], ['Powergrid Output', '24.0 MW'], ['Calibration', '400 points'], ['Turret Hardpoints', '2'], ['Launcher Hardpoints', '2'], ['High Power Slots', '3'], ['Medium Power Slots', '5'], ['Low Power Slots', '2'], ['Small Rig Slots', '3'], ['Drones', '35.0 m³']] }
+        { group: 'Fitting', values: [['CPU Output', '260.0 tf'], ['Powergrid Output', '24.0 MW'], ['Calibration', '400 points'], ['Turret Hardpoints', '2'], ['Launcher Hardpoints', '2'], ['High Power Slots', '3'], ['Medium Power Slots', '5'], ['Low Power Slots', '2'], ['Small Rig Slots', '3']] }
       ],
       summary: ['The Heron is the Caldari Exploration Frigate. Its probe-strength and analyzer bonuses make it a strong starter exploration ship, while five mid slots give it room for exploration and propulsion modules. Its large cargo hold also suits courier work.'],
       skills: ['Caldari Frigate I', 'Spaceship Command I'], source: 'Adapted from the EVE University Wiki Heron article.'
@@ -365,7 +365,7 @@ window.shipCatalogSeed.push(
         { group: 'Drones', values: [['Drone capacity', '5 m³'], ['Drone bandwidth', '5 Mbit/sec']] },
         { group: 'Inventory', values: [['Volume', '20,000.0 m³ (2,500.0 m³ Packaged)'], ['Capacity', '270 m³']] },
         { group: 'Electronic Resistances', values: [['Capacitor Warfare Resistance', '0%'], ['Sensor Warfare Resistance', '0%'], ['Stasis Webifier Resistance', '0%'], ['Weapon Disruption Resistance', '0%']] },
-        { group: 'Fitting', values: [['CPU Output', '200.0 tf'], ['Powergrid Output', '39.0 MW'], ['Calibration', '400 points'], ['Turret Hardpoints', '2'], ['Launcher Hardpoints', '0'], ['High Power Slots', '3'], ['Medium Power Slots', '4'], ['Low Power Slots', '2'], ['Small Rig Slots', '3'], ['Drones', '5.0 m³']] }
+        { group: 'Fitting', values: [['CPU Output', '200.0 tf'], ['Powergrid Output', '39.0 MW'], ['Calibration', '400 points'], ['Turret Hardpoints', '2'], ['Launcher Hardpoints', '0'], ['High Power Slots', '3'], ['Medium Power Slots', '4'], ['Low Power Slots', '2'], ['Small Rig Slots', '3']] }
       ],
       summary: ['The Bantam is the Caldari Logistics Frigate. Its remote shield booster amount, activation cost, and falloff bonuses make small remote shield boosters practical, and it provides an introduction to fleet logistics.'],
       skills: ['Caldari Frigate I', 'Spaceship Command I'], source: 'Adapted from the EVE University Wiki Bantam article.'
@@ -401,7 +401,7 @@ window.shipCatalogSeed.push(
         { group: 'Drones', values: [['Drone capacity', '5 m³'], ['Drone bandwidth', '5 Mbit/sec']] },
         { group: 'Inventory', values: [['Volume', '19,400.0 m³ (2,500.0 m³ Packaged)'], ['Capacity', '260 m³']] },
         { group: 'Electronic Resistances', values: [['Capacitor Warfare Resistance', '0%'], ['Sensor Warfare Resistance', '0%'], ['Stasis Webifier Resistance', '0%'], ['Weapon Disruption Resistance', '0%']] },
-        { group: 'Fitting', values: [['CPU Output', '240.0 tf'], ['Powergrid Output', '28.0 MW'], ['Calibration', '400 points'], ['Turret Hardpoints', '0'], ['Launcher Hardpoints', '2'], ['High Power Slots', '2'], ['Medium Power Slots', '5'], ['Low Power Slots', '2'], ['Small Rig Slots', '3'], ['Drones', '5.0 m³']] }
+        { group: 'Fitting', values: [['CPU Output', '240.0 tf'], ['Powergrid Output', '28.0 MW'], ['Calibration', '400 points'], ['Turret Hardpoints', '0'], ['Launcher Hardpoints', '2'], ['High Power Slots', '2'], ['Medium Power Slots', '5'], ['Low Power Slots', '2'], ['Small Rig Slots', '3']] }
       ],
       summary: ['The Griffin is the Caldari Tech I electronic warfare frigate, specializing in ECM. A successful jam can remove an enemy’s target locks and disrupt damage, logistics, or tackle, giving this inexpensive ship a large impact in group combat.'],
       skills: ['Caldari Frigate I', 'Spaceship Command I'], source: 'Adapted from the EVE University Wiki Griffin article.'
@@ -554,7 +554,7 @@ window.shipCatalogSeed.push(
         { group: 'Drones', values: [['Drone capacity', '5 m³'], ['Drone bandwidth', '5 Mbit/sec']] },
         { group: 'Inventory', values: [['Volume', '20,000.0 m³ (2,500.0 m³ Packaged)'], ['Capacity', '270 m³']] },
         { group: 'Electronic Resistances', values: [['Capacitor Warfare Resistance', '0%'], ['Sensor Warfare Resistance', '0%'], ['Stasis Webifier Resistance', '0%'], ['Weapon Disruption Resistance', '0%']] },
-        { group: 'Fitting', values: [['CPU Output', '215.0 tf'], ['Powergrid Output', '42.0 MW'], ['Calibration', '400 points'], ['Turret Hardpoints', '2'], ['Launcher Hardpoints', '2'], ['High Power Slots', '3'], ['Medium Power Slots', '5'], ['Low Power Slots', '2'], ['Small Rig Slots', '2'], ['Drones', '5.0 m³']] }
+        { group: 'Fitting', values: [['CPU Output', '215.0 tf'], ['Powergrid Output', '42.0 MW'], ['Calibration', '400 points'], ['Turret Hardpoints', '2'], ['Launcher Hardpoints', '2'], ['High Power Slots', '3'], ['Medium Power Slots', '5'], ['Low Power Slots', '2'], ['Small Rig Slots', '2']] }
       ],
       summary: ['The Kirin is a mobile logistics frigate built on the Bantam hull. Its remote shield booster bonuses make it an effective small-ship support platform.'],
       source: 'Stats and skills verified from EVE Online in-game screenshots.'
@@ -703,7 +703,7 @@ window.shipCatalogSeed.push(
         { group: 'Drones', values: [['Drone capacity', '35 m³'], ['Drone bandwidth', '25 Mbit/sec']] },
         { group: 'Inventory', values: [['Volume', '19,400.0 m³ (2,500.0 m³ Packaged)'], ['Capacity', '260 m³']] },
         { group: 'Electronic Resistances', values: [['Capacitor Warfare Resistance', '0%'], ['Sensor Warfare Resistance', '0%'], ['Stasis Webifier Resistance', '0%'], ['Weapon Disruption Resistance', '0%']] },
-        { group: 'Fitting', values: [['CPU Output', '180.0 tf'], ['Powergrid Output', '40.0 MW'], ['Calibration', '400 points'], ['Turret Hardpoints', '2'], ['Launcher Hardpoints', '1'], ['High Power Slots', '3'], ['Medium Power Slots', '5'], ['Low Power Slots', '2'], ['Small Rig Slots', '3'], ['Drones', '35.0 m³']] }
+        { group: 'Fitting', values: [['CPU Output', '180.0 tf'], ['Powergrid Output', '40.0 MW'], ['Calibration', '400 points'], ['Turret Hardpoints', '2'], ['Launcher Hardpoints', '1'], ['High Power Slots', '3'], ['Medium Power Slots', '5'], ['Low Power Slots', '2'], ['Small Rig Slots', '3']] }
       ],
       summary: ['The Griffin Navy Issue is a faction Griffin tuned for close-range combat. Its bonuses support ECM drones, while its limitations encourage an aggressive brawling fit.'],
       skills: ['Caldari Frigate II', 'Spaceship Command I'], source: 'Stats and skills verified from EVE Online in-game screenshots.'

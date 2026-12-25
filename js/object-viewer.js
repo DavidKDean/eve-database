@@ -20,8 +20,8 @@ function objectDirectoryRecords(directory, structures) {
   return entry;
 }
 
-async function renderObjectViewer(container, structures, directoryRequest) {
-  const saved = objectViewerStates.get(structures) ?? {};
+async function renderObjectViewer(container, structures, directoryRequest, requestedId) {
+  const saved = requestedId == null ? objectViewerStates.get(structures) ?? {} : { selectedId: requestedId };
   const state = { ...saved };
   objectViewerStates.set(structures, state);
   const title = structures ? 'Structures' : 'Celestials';
@@ -73,6 +73,10 @@ async function renderObjectViewer(container, structures, directoryRequest) {
     previewPending = false;
     closeShipModel();
     if (!record) { detail.replaceChildren(); return; }
+    rememberLastViewed({
+      type: 'object', view: structures ? 'structure-viewer' : 'celestial-viewer', id: record.id,
+      name: record.name, description: [structures ? 'Structures' : 'Celestials', record.type].join(' · ')
+    });
     const canPreview = previewIds.has(record.id);
     const previewLabel = canPreview ? (exampleIds.has(record.id) ? 'Representative 3D model' : 'Object-specific 3D model') : 'Artwork preview';
     detail.innerHTML = `<h2>${escapeHtml(record.name)}</h2><p class="subhead">${escapeHtml([record.faction, record.type].filter(Boolean).join(' · '))}</p>

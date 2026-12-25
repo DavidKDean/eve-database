@@ -47,11 +47,12 @@ function shipStatLabelKey(label) {
 function loadShipAttributeData(typeId) {
   if (!catalogGroupRecords.has(typeId)) return;
   const index = typeId % window.eveShipAttributeShardCount;
-  if (window.eveShipAttributeShards?.[index]) return;
+  if (window.eveShipAttributeShards[index]?.rows?.[typeId]) return;
   if (!shipAttributeLoaders.has(index)) {
     const error = 'Could not load ship attributes.';
-    shipAttributeLoaders.set(index, createCatalogueLoader(`data/ship-attributes/${index}.js`, () => {
-      if (!window.eveShipAttributeShards[index]) throw new Error(error);
+    shipAttributeLoaders.set(index, createCatalogueLoader(`data/ship-attributes/${index}.js?v=local-labels`, () => {
+      const shard = window.eveShipAttributeShards[index];
+      if (!shard?.labels || !shard.rows?.[typeId]) throw new Error(error);
     }, error, { removeScript: true }));
   }
   return shipAttributeLoaders.get(index)();
@@ -144,23 +145,15 @@ function buildShipCatalogue() {
       page.requiredSkills = generated.requiredSkills;
     }
     if (existing.noShipCharacteristics) page.characteristics = [];
-    page.quick = mergeShipStatRows(existing.statsFromInGameScreenshot ? existing.quick || [] :
-      (existing.quick || []).filter(([label]) => /^long axis$/i.test(label)), generated.quick);
+    // Prefer base hull data over rounded or outdated screenshot values.
+    page.quick = mergeShipStatRows(generated.quick ?? [], existing.statsFromInGameScreenshot ? existing.quick :
+      (existing.quick || []).filter(([label]) => /^long axis$/i.test(label)));
     Object.defineProperty(page, 'attributes', {
       enumerable: true,
       configurable: true,
       get() {
-        const authoredGroups = existing.statsFromInGameScreenshot ? existing.attributes || [] : [];
-        let value = generated.attributes ?? window.readSdeShipAttributes(ship.typeId);
-        if (!value) return authoredGroups;
-        if (authoredGroups.length) {
-          const generatedGroups = new Map(value.map(group => [group.group, group]));
-          value = authoredGroups.map(group => {
-            const fallback = generatedGroups.get(group.group);
-            generatedGroups.delete(group.group);
-            return fallback ? { ...fallback, ...group, values: mergeShipStatRows(group.values || [], fallback.values) } : group;
-          }).concat([...generatedGroups.values()]);
-        }
+        const value = generated.attributes ?? window.readSdeShipAttributes(ship.typeId);
+        if (!value) return existing.statsFromInGameScreenshot ? existing.attributes || [] : [];
         Object.defineProperty(page, 'attributes', { value, enumerable: true, configurable: true, writable: true });
         return value;
       }
@@ -346,7 +339,7 @@ const homeLinks = [
   ['Ships', 'catalog'], ['Ship Tree', 'ship-tree'], ['Fitting', 'ship-fitting'], ['Structures', 'structure-viewer']
 ];
 const homeInventoryLinks = [['Items', 'item-list'], ['Blueprints', 'blueprint-list'], ['Modules', 'module-list'],
-  ['Combat Map', 'combat-map']];
+  ['Map', 'combat-map']];
 function renderHomeLink([label, destination], topbar = false) {
   if (topbar) {
     return `<button type="button" class="open-page database-choice topbar-card" data-database-view="${destination}" aria-label="${label}" title="${label}"></button>`;
@@ -533,43 +526,113 @@ function countMissingMasterySkills(skills) {
   return missing.size;
 }
 
-function renderLastViewedCard() {
-  const catalogueLabels = { 'item-list': 'Item', 'blueprint-list': 'Blueprint', 'module-list': 'Module' };
-  const recentCatalogue = lastViewedEntry?.type === 'catalogue' && Object.hasOwn(catalogueLabels, lastViewedEntry.view)
-    ? lastViewedEntry : null;
-  const skill = lastViewedEntry?.type === 'skill'
-    ? getSkillCatalogue().byName.get(lastViewedEntry.name)
-    : null;
-  const recentShip = lastViewedEntry?.type === 'ship'
-    ? shipsById.get(lastViewedEntry.id)
-    : null;
-  const ship = recentShip || shipsById.get('impairor');
-  const entry = recentCatalogue || skill || ship;
-  if (!entry) return '';
+const loadObjectSnapshots = createCatalogueLoader('data/object-snapshots.js',
+  () => window.eveObjectSnapshots, 'Object snapshots could not load.', { removeScript: true });
+const loadSolarSystemFeature = createCatalogueLoader('js/solar-system-view.js', () => {
+  if (typeof renderSolarSystemView !== 'function') throw new Error('Solar System View did not start.');
+}, 'Solar System View could not load.');
 
-  const target = recentCatalogue ? 'data-last-viewed-catalogue'
-    : skill
-    ? `data-skill-reference="${escapeHtml(skill.name)}" ${skillDetailsTriggerAttributes}`
-    : `data-database-ship="${escapeHtml(ship.id)}"`;
-  const description = recentCatalogue ? catalogueLabels[recentCatalogue.view]
-    : skill ? 'Skill' : [ship.faction, ship.class || 'Ship'].filter(Boolean).join(' · ');
-  let icon = recentCatalogue?.icon;
-  if (recentCatalogue?.view === 'module-list' && icon?.startsWith('assets/icons/fitting/modules/')) {
-    const index = evePlanningData.modules.findIndex(([name]) => name === recentCatalogue.selection);
-    if (index >= 0) icon = fittingModuleIconPath(evePlanningData.moduleTypeIds[index]) ?? icon;
+const lastViewedCatalogueLabels = { 'item-list': 'Item', 'blueprint-list': 'Blueprint', 'module-list': 'Module' };
+
+function lastViewedObjectImage(typeId, systemId) {
+  if (Number.isSafeInteger(typeId)) {
+    return `<img class="last-viewed-image" data-object-snapshot="${typeId}" alt="" hidden>`;
   }
-  const image = recentCatalogue
-    ? icon ? `<img class="last-viewed-image last-viewed-item-icon" src="${escapeHtml(localArtwork(icon))}" alt="">` : ''
-    : skill ? '' : shipSnapshotImage(ship, 'last-viewed-image', ship.isPlaceholder ? '' : ship.image);
-  const emblem = recentCatalogue || skill ? '' : shipArtEmblem(ship.faction);
-  return `<button type="button" class="open-page last-viewed-card" ${target}>
+  if (Number.isSafeInteger(systemId)) {
+    return `<img class="last-viewed-image" data-star-system="${systemId}" alt="" hidden>`;
+  }
+  return '';
+}
+
+function resolveLastViewed(entry) {
+  const { type, id, name, description, view, selection, row, label, starTypeId } = entry ?? {};
+  const location = { name, description, target: 'data-last-viewed-location' };
+  switch (type) {
+    case 'object':
+      return { ...location, image: lastViewedObjectImage(id), open: () => showDatabase(view, true, id) };
+    case 'combat-system':
+    case 'solar-system': {
+      const solar = type === 'solar-system';
+      return { ...location, description: solar ? description : description?.replace(/^Combat Map(?= · |$)/, 'Map'),
+        image: lastViewedObjectImage(starTypeId, id),
+        open: () => showDatabase('combat-map', true, solar ? { solarSystemId: id } : { systemId: id }) };
+    }
+    case 'killmail': {
+      const ship = shipsByTypeId.get(row?.[3]);
+      if (Array.isArray(row)) return { ...location,
+        image: ship ? shipSnapshotImage(ship, 'last-viewed-image', ship.image) : lastViewedObjectImage(row[3]),
+        open: card => void showCombatKillmail(row, label, card) };
+      break;
+    }
+    case 'catalogue': {
+      if (!Object.hasOwn(lastViewedCatalogueLabels, view)) break;
+      let icon = entry.icon;
+      if (view === 'module-list' && icon?.startsWith('assets/icons/fitting/modules/')) {
+        const index = evePlanningData.modules.findIndex(([module]) => module === selection);
+        if (index >= 0) icon = fittingModuleIconPath(evePlanningData.moduleTypeIds[index]) ?? icon;
+      }
+      return { name, description: lastViewedCatalogueLabels[view], target: 'data-last-viewed-catalogue',
+        image: icon ? `<img class="last-viewed-image last-viewed-item-icon" src="${escapeHtml(localArtwork(icon))}" alt="">` : '',
+        open: () => showDatabase(view, true, selection, undefined, view === 'module-list' ? undefined : { text: '' }) };
+    }
+    case 'skill': {
+      const skill = getSkillCatalogue().byName.get(name);
+      if (skill) return { name: skill.name, description: 'Skill',
+        target: `data-skill-reference="${escapeHtml(skill.name)}" ${skillDetailsTriggerAttributes}` };
+      break;
+    }
+  }
+  const ship = (type === 'ship' && shipsById.get(id)) || shipsById.get('impairor');
+  if (!ship) return null;
+  return { name: ship.name, target: `data-database-ship="${escapeHtml(ship.id)}"`,
+    description: [ship.faction, ship.class || 'Ship'].filter(Boolean).join(' · '),
+    image: shipSnapshotImage(ship, 'last-viewed-image', ship.isPlaceholder ? '' : ship.image),
+    emblem: shipArtEmblem(ship.faction) };
+}
+
+function refreshLastViewedCard() {
+  const entry = resolveLastViewed(lastViewedEntry);
+  const oldCard = databaseContent.querySelector('.last-viewed-card');
+  if (oldCard) lastViewedTitleObserver.unobserve(oldCard.querySelector('.last-viewed-copy'));
+  oldCard?.remove();
+  const divider = databaseContent.querySelector('.last-viewed-divider');
+  divider.hidden = !entry;
+  if (!entry) return;
+  const { name, description, target, image = '', emblem = '', open } = entry;
+  databaseContent.querySelector('.home-summary').insertAdjacentHTML('afterbegin', `<button type="button" class="open-page last-viewed-card" ${target}>
     <span class="last-viewed-copy">
       <span class="eyebrow">Last Viewed</span>
-      <strong>${escapeHtml(entry.name)}</strong>
+      <strong>${escapeHtml(name)}</strong>
       <span class="last-viewed-meta">${escapeHtml(description)}</span>
     </span>
     ${image}${emblem}
-  </button>`;
+  </button>`);
+  const card = databaseContent.querySelector('.last-viewed-card');
+  if (open) card.addEventListener('click', () => open(card));
+  lastViewedTitleObserver.observe(card.querySelector('.last-viewed-copy'));
+  const artwork = card.querySelector('.last-viewed-image');
+  if (!artwork) return;
+  artwork.addEventListener('error', () => {
+    const source = artwork.getAttribute('src') ?? '';
+    if (source.startsWith('assets/icons/modules/info/') && /\.(png|jpe?g)$/i.test(source)) {
+      artwork.addEventListener('error', () => { artwork.hidden = true; }, { once: true });
+      artwork.src = source.replace(/\.(png|jpe?g)$/i, '.webp');
+    } else {
+      artwork.hidden = true;
+    }
+  }, { once: true });
+  if (artwork.dataset.shipSnapshot) void applyShipSnapshot(artwork, artwork.dataset.shipSnapshot);
+  if (artwork.dataset.objectSnapshot || artwork.dataset.starSystem) {
+    const type = artwork.dataset.objectSnapshot ?? loadSolarSystemFeature()
+      .then(() => loadSolarSystemData(Number(artwork.dataset.starSystem)))
+      .then(rows => rows.find(row => row[1] === 'star')?.[7]);
+    void Promise.all([loadObjectSnapshots(), type]).then(([snapshots, typeId]) => {
+      const id = snapshots?.[typeId];
+      if (!artwork.isConnected || !/^object-\d+$/.test(id)) return;
+      artwork.addEventListener('load', () => { artwork.hidden = false; }, { once: true });
+      artwork.src = `assets/ships/object_snapshots/${id}.webp`;
+    }).catch(() => {});
+  }
 }
 
 function skillCatalogueLevel(learnedRank) {
@@ -648,7 +711,7 @@ function showDatabase(view, trackHistory = true, itemSelection, moduleTab, modul
   const title = {
     masteries: 'Mastery Database', 'skill-list': 'Skills', 'skill-training': 'Skill Training',
     'item-list': 'Item Database', 'blueprint-list': 'Blueprints', 'module-list': 'Modules', 'ship-tree': 'Ship Tree', 'ship-fitting': 'Fitting',
-    'celestial-viewer': 'Celestials', 'structure-viewer': 'Structures', 'combat-map': 'Combat Map'
+    'celestial-viewer': 'Celestials', 'structure-viewer': 'Structures', 'combat-map': 'Map'
   }[view] || '';
   const isInitialView = currentRoute === null;
   setRoute({ type: 'database', view, itemSelection, moduleTab, moduleSearch }, trackHistory);
@@ -656,38 +719,25 @@ function showDatabase(view, trackHistory = true, itemSelection, moduleTab, modul
   document.getElementById('catalog-view').hidden = true;
   document.getElementById('page-view').hidden = true;
   if (view === 'home') {
-    const lastViewedCard = renderLastViewedCard();
     databaseContent.innerHTML = `<div class="database-choices">
       ${homeLinks.map(link => renderHomeLink(link)).join('')}
       <div class="home-bottom-row">
         ${homeInventoryLinks.map(link => renderHomeLink(link)).join('')}
       </div>
-      ${lastViewedCard ? `<hr class="last-viewed-divider">${lastViewedCard}` : ''}
-      <section class="home-kill-ticker" aria-label="Last Hour Kills">
-        <div class="home-kill-header"><h2>Last Hour Kills</h2>
-          <p role="status">Loading recent kills…</p>
-          <button type="button" class="top-action" data-pause-kills hidden>Pause</button>
-          <button type="button" class="top-action" data-database-view="combat-map" data-combat-hour>Open Combat Map</button>
-        </div>
-        <div class="home-kill-track" hidden><ul aria-label="Recent kill locations"></ul></div>
-      </section>
+      <hr class="last-viewed-divider" hidden>
+      <div class="home-summary">
+        <section class="home-kill-ticker" aria-label="Last Hour Kills">
+          <div class="home-kill-header"><h2>Last Hour Kills</h2>
+            <p role="status">Loading recent kills…</p>
+            <button type="button" class="top-action" data-pause-kills hidden>Pause</button>
+          </div>
+          <div class="home-kill-track" hidden><ul aria-label="Recent kill locations"></ul></div>
+        </section>
+      </div>
     </div>`;
     const ticker = databaseContent.querySelector('.home-kill-ticker');
     renderLastHourKills(ticker);
-    const recentTitle = databaseContent.querySelector('.last-viewed-copy strong');
-    if (recentTitle) lastViewedTitleObserver.observe(recentTitle.parentElement);
-    databaseContent.querySelector('.last-viewed-image')?.addEventListener('error', event => {
-      const image = event.currentTarget;
-      const source = image.getAttribute('src') ?? '';
-      if (source.startsWith('assets/icons/modules/info/') && /\.(png|jpe?g)$/i.test(source)) {
-        image.addEventListener('error', () => { image.hidden = true; }, { once: true });
-        image.src = source.replace(/\.(png|jpe?g)$/i, '.webp');
-      } else {
-        image.hidden = true;
-      }
-    }, { once: true });
-    const recentImage = databaseContent.querySelector('.last-viewed-image[data-ship-snapshot]');
-    if (recentImage) void applyShipSnapshot(recentImage, recentImage.dataset.shipSnapshot);
+    refreshLastViewedCard();
   } else if (view === 'masteries') {
     if (typeof renderMasteryDatabase === 'function') {
       renderMasteryDatabase();
@@ -766,17 +816,17 @@ function showDatabase(view, trackHistory = true, itemSelection, moduleTab, modul
   } else if (view === 'combat-map') {
     const route = currentRoute;
     if (typeof renderCombatMap !== 'function') {
-      databaseContent.innerHTML = '<p class="subhead" role="status">Loading Combat Map…</p>';
+      databaseContent.innerHTML = '<p class="subhead" role="status">Loading Map…</p>';
     }
     const openCombatMap = async () => {
-      const hours = combatMapWindowHours(itemSelection);
+      const hours = combatMapWindowHours(itemSelection?.hours ?? itemSelection);
       const firstResponse = queryCombatActivity({ hours }).catch(() => ({ error: true }));
       if (typeof renderCombatMap !== 'function') await loadCombatMapFeature();
-      if (currentRoute === route) await renderCombatMap(databaseContent, hours, firstResponse);
+      if (currentRoute === route) await renderCombatMap(databaseContent, hours, firstResponse, itemSelection);
     };
     void openCombatMap().catch(error => {
       console.error('Combat Map failed to open', error);
-      if (currentRoute === route) renderFeatureError('Combat Map', () => showDatabase(view, false, itemSelection));
+      if (currentRoute === route) renderFeatureError('Map', () => showDatabase(view, false, itemSelection));
     });
   } else if (view === 'celestial-viewer' || view === 'structure-viewer') {
     const route = currentRoute;
@@ -785,7 +835,7 @@ function showDatabase(view, trackHistory = true, itemSelection, moduleTab, modul
     const directoryRequest = loadObjectDirectory();
     void Promise.all([directoryRequest, loadObjectViewerFeature().then(() => {
       if (currentRoute === route && loading.isConnected) {
-        return renderObjectViewer(databaseContent, view === 'structure-viewer', directoryRequest);
+        return renderObjectViewer(databaseContent, view === 'structure-viewer', directoryRequest, itemSelection);
       }
     })]).catch(error => {
       console.error(`${title} failed to open`, error);
@@ -829,7 +879,7 @@ function handleDatabaseNavigation(event) {
     if (choice === 'catalog') {
       const { catalogFaction, catalogClass } = button.dataset;
       showCatalog(true, catalogFaction === undefined ? undefined : { faction: catalogFaction, shipClass: catalogClass });
-    } else showDatabase(choice, true, button.hasAttribute('data-combat-hour') ? 1 : undefined);
+    } else showDatabase(choice, true);
   };
   if (choice === 'home' || (currentRoute?.view === 'home' && button.matches('.database-choice'))) {
     if (choice === 'masteries' && typeof renderMasteryDatabase !== 'function') {
@@ -877,11 +927,6 @@ databaseHub.addEventListener('click', event => {
     return;
   }
   handleDatabaseNavigation(event);
-  if (event.target.closest('[data-last-viewed-catalogue]') && lastViewedEntry?.type === 'catalogue') {
-    const { view, selection } = lastViewedEntry;
-    showDatabase(view, true, selection, undefined, view === 'module-list' ? undefined : { text: '' });
-    return;
-  }
   const ship = event.target.closest('[data-database-ship]')?.dataset.databaseShip;
   if (ship) openPage(ship);
 });
@@ -937,6 +982,7 @@ function captureRoutePosition(route) {
     }
   } else if (route.view === 'skill-list') {
     position.skillCategory = content.querySelector('[data-skill-category][aria-pressed="true"]')?.dataset.skillCategory;
+    position.skillCategoryScroll = content.querySelector('.skill-category-scroll')?.scrollTop;
     position.skillListScroll = content.querySelector('#skill-category-results')?.scrollTop;
   } else if (route.view === 'ship-tree' && shipTreeReady) {
     position.shipTree = captureShipTreePosition();
@@ -955,6 +1001,7 @@ function restoreRoutePosition(route, position) {
   if (content) {
     if (position.skillCategory) {
       selectSkillCategory(position.skillCategory);
+      content.querySelector('.skill-category-scroll')?.scrollTo(0, position.skillCategoryScroll ?? 0);
       content.querySelector('#skill-category-results').scrollTop = position.skillListScroll;
     }
     if (position.skillTab) {
@@ -1031,11 +1078,14 @@ function rememberLastViewed(entry) {
   } catch {
     // The last entry stays available until the app closes.
   }
+  if (databaseHub.dataset.view === 'home') refreshLastViewedCard();
 }
 
 function setRoute(route, trackHistory = true) {
   const previousView = currentRoute?.view;
+  if (route.type !== 'catalog' && route.type !== 'ship') document.getElementById('ship-engine-preload')?.remove();
   if (previousView === 'home') lastViewedTitleObserver.disconnect();
+  if (previousView === 'ship') shipOverlayObserver.disconnect();
   if (previousView === 'ship-tree' && shipTreeReady) stopShipTreeSnapshotLoading();
   if (previousView === 'skill-training' && trainingReady) stopTrainingQueueUpdates();
   if (previousView === 'home' || previousView === 'combat-map') stopCombatView();
@@ -1212,7 +1262,7 @@ function renderShipBonusSections(ship, hover = false) {
     const title = escapeHtml(heading);
     return hover
       ? `<section class="ship-hover-bonuses"><h4>${title}</h4><ul>${items}</ul></section>`
-      : `<section class="ship-bonus-group"><h3>${title}</h3><ul class="ship-page-bonus-list">${items}</ul></section>`;
+      : `<section class="ship-bonus-group">${title && title.toLowerCase() !== 'ship bonuses' ? `<h4>${title}</h4>` : ''}<ul class="ship-page-bonus-list">${items}</ul></section>`;
   }).join('');
 }
 
@@ -1275,19 +1325,17 @@ function renderShipPrice(price, label = price?.label || 'Estimated Price') {
 function updateShipMarketPriceDisplay(state, updatedAt) {
   const status = document.getElementById('market-price-status');
   status.dataset.state = state;
-  const timestamp = document.getElementById('market-price-updated');
   const date = new Date(updatedAt);
-  timestamp.hidden = updatedAt == null || !Number.isFinite(date.getTime());
-  document.getElementById('market-price-status-text').textContent = {
+  const hasDate = updatedAt != null && Number.isFinite(date.getTime());
+  const stateLabel = {
     current: 'Current',
     cached: 'Cached',
     unavailable: 'Unavailable',
-    offline: timestamp.hidden ? 'Offline' : 'Offline · cached'
+    offline: hasDate ? 'Offline · cached' : 'Offline'
   }[state];
-  if (!timestamp.hidden) {
-    timestamp.dateTime = date.toISOString();
-    timestamp.textContent = `Updated ${formatMarketTimestamp(date)}`;
-  }
+  const details = hasDate ? `${stateLabel} · Updated ${formatMarketTimestamp(date)}` : stateLabel;
+  status.title = details;
+  document.getElementById('market-price-status-text').textContent = details;
   for (const item of document.querySelectorAll('[data-ship-market-price]')) {
     const ship = shipsById.get(item.dataset.shipMarketPrice);
     if (ship) item.innerHTML = renderShipPrice(getShipMarketPrice(ship), item.dataset.priceLabel);
@@ -1431,6 +1479,7 @@ function renderShipAttributes(ship) {
     Inventory: 'assets/icons/attributes/inventory_group.webp',
     'Electronic Resistances': 'assets/icons/attributes/electronic_resistances_group.webp'
   };
+  const groupKey = group => group === 'Fittings' ? 'Fitting' : group;
   const attributeGroupOrder = [
     'Shield', 'Armor', 'Structure', 'Capacitor', 'Navigation', 'Targeting',
     'Drones', 'Inventory', 'Electronic Resistances', 'Fitting'
@@ -1471,7 +1520,7 @@ function renderShipAttributes(ship) {
       const sensorIcon = officialShipAttributeIcons[`sensor: ${type.toLowerCase()}`];
       const name = type[0].toUpperCase() + type.slice(1).toLowerCase();
       const id = `ship-attribute-tooltip-${++nextAttributeTooltip}`;
-      return `<span class="sensor-strength-value"><button type="button" class="tooltip-trigger sensor-strength-trigger" aria-label="${name}" aria-describedby="${id}"><img class="attribute-icon" src="assets/icons/attributes/${sensorIcon}" alt=""></button><span class="row-tooltip sensor-strength-tooltip" role="tooltip" id="${id}"><strong>${name}</strong></span><span>${escapeHtml(strength.trim())}</span></span>`;
+      return `<span class="sensor-strength-value"><button type="button" class="tooltip-trigger sensor-strength-trigger" aria-label="${name}" aria-describedby="${id}"><img class="attribute-icon" src="${localArtwork(`assets/icons/attributes/${sensorIcon}`)}" alt=""></button><span class="row-tooltip sensor-strength-tooltip" role="tooltip" id="${id}"><strong>${name}</strong></span><span>${escapeHtml(strength.trim())}</span></span>`;
     }).join('');
     let valueMarkup = sensorIcons ? `<dd class="sensor-strength-icons">${sensorIcons}</dd>` : `<dd>${escapeHtml(value)}</dd>`;
     if (resistance) {
@@ -1482,29 +1531,81 @@ function renderShipAttributes(ship) {
   };
   const orderedAttributes = [...attributes].sort((a, b) => {
     const groupOrder = group => {
-      const normalized = group === 'Fittings' ? 'Fitting' : group;
-      const index = attributeGroupOrder.indexOf(normalized);
+      const index = attributeGroupOrder.indexOf(groupKey(group));
       return index === -1 ? attributeGroupOrder.length : index;
     };
     return groupOrder(a.group) - groupOrder(b.group);
   });
-  const fittingIndex = orderedAttributes.findIndex(({ group }) => group === 'Fitting' || group === 'Fittings');
+  const fittingIndex = orderedAttributes.findIndex(({ group }) => groupKey(group) === 'Fitting');
   const jumpDriveIndex = orderedAttributes.findIndex(({ group }) => group === 'Jump Drive Systems');
   if (fittingIndex !== -1 && jumpDriveIndex !== -1) {
     [orderedAttributes[fittingIndex], orderedAttributes[jumpDriveIndex]] =
       [orderedAttributes[jumpDriveIndex], orderedAttributes[fittingIndex]];
   }
   const renderAttributeGroups = groups => groups.map(group => {
-    const bottomGroup = ['Structure', 'Armor', 'Shield'].includes(group.group) ? ' bottom-attribute-group' : '';
-    const groupIcon = iconByGroup[group.group];
+    const key = groupKey(group.group);
+    const groupClass = key === 'Fitting' ? ' fitting-attribute-group'
+      : ['Structure', 'Armor', 'Shield'].includes(key) ? ' bottom-attribute-group' : '';
+    const groupIcon = iconByGroup[key];
     const header = group.headerStat;
     const help = header && shipAttributeHelp(group.group, header.label, header.value);
     const headingStat = header ? `<span class="attribute-group-header-stat">${renderAttributeLabel(`${header.label}:`, help)} ${escapeHtml(header.value)}</span>` : '';
-    return `<section class="attribute-group${bottomGroup}"><h4${help ? ' class="has-tooltip"' : ''}>${groupIcon ? `<img class="attribute-group-icon" src="${groupIcon}" alt="">` : ''}<span>${escapeHtml(group.group)}</span>${headingStat}</h4><dl>${group.values.map(row => renderAttribute(row, group.group)).join('')}</dl></section>`;
+    return `<section class="attribute-group${groupClass}"><h4${help ? ' class="has-tooltip"' : ''}>${groupIcon ? `<img class="attribute-group-icon" src="${groupIcon}" alt="">` : ''}<span>${escapeHtml(group.group)}</span>${headingStat}</h4><dl>${group.values.map(row => renderAttribute(row, group.group)).join('')}</dl></section>`;
   }).join('');
   const statGrid = renderAttributeGroups(orderedAttributes);
   return `<div class="attribute-grid">${statGrid}</div>`;
 }
+
+function fitShipBonuses(content) {
+  const area = content.parentElement;
+  const { width, height } = area.getBoundingClientRect();
+  if (!width || !height) return;
+
+  // Measure the wrapped text at its normal size first, including any loaded links.
+  content.style.removeProperty('font-size');
+  content.classList.remove('compact');
+  const fits = () => content.getBoundingClientRect().height <= height && content.scrollWidth <= area.clientWidth;
+  if (fits()) return;
+
+  // Tighten spacing before reducing the font. Find the largest percentage that fits.
+  content.classList.add('compact');
+  if (fits()) return;
+  let low = 0;
+  let high = 100;
+  while (high - low > 1) {
+    const percent = Math.floor((low + high) / 2);
+    content.style.fontSize = percent + '%';
+    if (fits()) low = percent;
+    else high = percent;
+  }
+  content.style.fontSize = low + '%';
+}
+
+function sizeShipSkinGrid(visuals, { height }) {
+  const picker = visuals.querySelector('.ship-skin-options');
+  const width = picker.clientWidth;
+  const variations = visuals.querySelector('.ship-variations');
+  if (variations) height -= variations.offsetHeight + parseFloat(getComputedStyle(visuals).rowGap);
+  height -= picker.offsetTop - picker.parentElement.offsetTop;
+  const count = picker.childElementCount;
+  const gap = parseFloat(getComputedStyle(picker).columnGap);
+  // Try each column count to fit whole rows of square buttons above Variations.
+  let size = 0;
+  for (let columns = 1; columns <= count; columns++) {
+    const rows = Math.ceil(count / columns);
+    const pitch = Math.min((width + gap) / columns, (height + gap) / rows);
+    size = Math.max(size, Math.floor(pitch - gap));
+  }
+  picker.style.setProperty('--skin-size', Math.min(size, 48) + 'px');
+}
+
+const shipOverlayObserver = new ResizeObserver(entries => {
+  for (const { target, contentRect } of entries) {
+    if (!contentRect.width || !contentRect.height || !target.isConnected) continue;
+    if (target.id === 'ship-visuals') sizeShipSkinGrid(target, contentRect);
+    else fitShipBonuses(target.firstElementChild);
+  }
+});
 
 function renderPage(ship, openedAt) {
   const page = ship.page;
@@ -1529,7 +1630,7 @@ function renderPage(ship, openedAt) {
   }
   const bonusSections = renderShipBonusSections(ship);
   const characteristics = page?.characteristics || [];
-  const characteristicIcons = characteristics.length ? `<div class="overview-panel ship-characteristics-panel"><div class="panel-title">Ship Characteristics</div><div class="ship-characteristic-icons" role="group" aria-label="Ship characteristics">${characteristics.map(item => { const description = item.description || ''; const label = description ? `${item.name}: ${description}` : item.name; return `<button type="button" class="ship-characteristic" aria-label="${escapeHtml(label)}">${item.image ? `<img src="${escapeHtml(item.image)}" alt="" aria-hidden="true">` : `<span aria-hidden="true">${escapeHtml(item.name)}</span>`}<span class="ship-characteristic-tooltip" role="tooltip"><strong>${escapeHtml(item.name)}</strong>${description ? `<span>${escapeHtml(description)}</span>` : ''}</span></button>`; }).join('')}</div></div>` : '';
+  const characteristicIcons = characteristics.length ? `<div class="ship-characteristic-icons" role="group" aria-label="Ship characteristics">${characteristics.map(item => { const description = item.description || ''; const label = description ? `${item.name}: ${description}` : item.name; return `<button type="button" class="ship-characteristic" aria-label="${escapeHtml(label)}">${item.image ? `<img src="${escapeHtml(item.image)}" alt="" aria-hidden="true">` : `<span aria-hidden="true">${escapeHtml(item.name)}</span>`}<span class="ship-characteristic-tooltip" role="tooltip"><strong>${escapeHtml(item.name)}</strong>${description ? `<span>${escapeHtml(description)}</span>` : ''}</span></button>`; }).join('')}</div>` : '';
   const savedQuick = visibleShipQuickStats(ship);
   const quick = mergeShipStatRows(savedQuick, [], ['estimated price']);
   const longAxisIndex = quick.findIndex(([label]) => shipStatLabelKey(label) === 'long axis');
@@ -1544,65 +1645,138 @@ function renderPage(ship, openedAt) {
     (quick.length || price ? priceStat : '');
   const variations = (page?.variations || []).filter(name => !isRemovedSkinShip({ name }))
     .sort((a, b) => a.localeCompare(b));
+  const variationPanel = variations.length ? `<section class="ship-variations"><h3 class="panel-title">Variations</h3><ul>${variations.map(name => {
+    const variant = shipsByName.get(name.toLowerCase());
+    const label = escapeHtml(name);
+    if (!variant) return `<li>${label}</li>`;
+    const snapshot = shipSnapshotImage(variant, 'ship-variation-image', variant.image);
+    return `<li><button type="button" class="ship-reference" data-reference="${label}" aria-label="${label}">${snapshot || label}</button></li>`;
+  }).join('')}</ul></section>` : '';
   const skinOptions = window.eveShipSkins?.[ship.id] ?? [];
   const skinControls = skinOptions.length ? `<div class="ship-skin-options" role="group" aria-label="Preview SKIN">
-    <button type="button" class="quiet-button" data-ship-skin="" aria-pressed="true" aria-label="Default" title="Default" disabled><img src="assets/icons/ui/ship-skin-default.webp" alt="" width="32" height="32"></button>
+    <button type="button" data-ship-skin="" aria-pressed="true" aria-label="Default SKIN" title="Default SKIN" disabled>
+      <img src="assets/icons/ui/ship-skin-default.webp" alt="" width="16" height="16">
+    </button>
     ${skinOptions.map(([id, nameIndex, icon, unavailable]) => {
       const name = window.eveShipSkinNames[nameIndex];
-      return `<button type="button" class="quiet-button" data-ship-skin="${id}" aria-pressed="false" aria-label="${escapeHtml(name)}" title="${escapeHtml(unavailable ? name + ' · Client assets unavailable' : name)}"${unavailable ? ' data-skin-unavailable' : ''} disabled>
-      <img src="${icon ? localArtwork(`assets/icons/skins/${icon}.png`) : skinFallbackIcon}" alt="" width="32" height="32" loading="lazy">
-    </button>`;
+      const image = icon ? localArtwork(`assets/icons/skins/${icon}.png`) : skinFallbackIcon;
+      const title = unavailable ? name + ' · Client assets unavailable' : name;
+      return `<button type="button" data-ship-skin="${id}" aria-pressed="false" aria-label="${escapeHtml(name)}"
+        title="${escapeHtml(title)}" disabled${unavailable ? ' data-skin-unavailable' : ''}>
+        <img src="${image}" alt="" width="16" height="16" loading="lazy">
+      </button>`;
     }).join('')}
-    </div>` : '';
+  </div>` : '';
   const hasModel = shipPreviewIds.has(ship.id);
   const modelContent = hasModel ? "Loading 3D view…" : "3D view unavailable";
   const intro = (Array.isArray(page?.intro) ? page.intro : [page?.intro]).filter(Boolean);
-  const lead = page?.quote || intro.length ? `<div class="article-lead">
-    ${page?.quote ? `<blockquote>“${escapeHtml(page.quote)}”${page.quoteBy ? `<cite>— ${escapeHtml(page.quoteBy)}</cite>` : ''}</blockquote>` : ''}
-    ${intro.map(paragraph => `<p>${escapeHtml(paragraph)}</p>`).join('')}</div>` : '';
+  const description = page?.quote || intro.length ? `
+    <div class="ship-drawer ship-description-drawer">
+      <button class="ship-drawer-toggle" id="ship-description-toggle" type="button" aria-label="Ship description" title="Ship description"
+        aria-controls="ship-description" aria-expanded="false"></button>
+      <section id="ship-description" aria-labelledby="ship-description-toggle" tabindex="0" inert>
+        <header>
+          <h3 class="panel-title">${escapeHtml(ship.name)}</h3>
+        </header>
+        ${page?.quote ? `<blockquote>“${escapeHtml(page.quote)}”${page.quoteBy ? `<cite>— ${escapeHtml(page.quoteBy)}</cite>` : ''}</blockquote>` : ''}
+        ${intro.map(paragraph => `<p>${escapeHtml(paragraph)}</p>`).join('')}
+      </section>
+    </div>` : '';
   const tabs = [['overview', 'Overview'], ['attributes', 'Attributes'], ['skills', 'Skills']];
   document.getElementById('ship-page').innerHTML = `
     <div class="ship-page-tabs" role="tablist" aria-label="Ship information">
       ${tabs.map(([key, label], index) => `<button type="button" role="tab" id="ship-tab-${key}" aria-controls="ship-${key}" aria-selected="${index === 0}" tabindex="${index === 0 ? 0 : -1}" data-ship-tab="${key}">${label}</button>`).join('')}
     </div>
     <div class="ship-page-panel" id="ship-overview" role="tabpanel" aria-labelledby="ship-tab-overview" tabindex="0">
-    <div class="article-heading ship-page-heading"><div>${breadcrumb}<div class="ship-title-block">${factionIcon(ship.faction)}<div class="ship-title-copy"><div class="ship-title-row"><h2>${escapeHtml(ship.name)}</h2>${fitButton}</div></div></div></div>
-    ${lead}
+    <div class="article-heading ship-page-heading"><div class="ship-heading-details">
+      ${breadcrumb}
+      <div class="ship-title-block">${factionIcon(ship.faction)}<div class="ship-title-copy"><div class="ship-title-row"><h2>${escapeHtml(ship.name)}</h2>${fitButton}</div></div></div>
+    </div>
     </div>
     ${page?.statusNote ? `<div class="ship-status-note">${escapeHtml(page.statusNote)}</div>` : ''}
     <div class="ship-overview ship-overview-model">
-      <div class="ship-art"><span class="ship-model-status" role="status">${modelContent}</span></div>
-      <div class="overview-side">${quickStats ? `<div class="quick-stats">${quickStats}</div>` : ''}${characteristicIcons}<div class="overview-top-panels overview-top-panels-single"><div class="overview-panel" role="group" aria-label="Ship bonuses">${bonusSections}</div></div>${variations.length ? `<div class="overview-panel"><div class="panel-title">Variations</div><ul class="bonus-list">${variations.map(name => `<li>${name.toLowerCase() === 'none' ? escapeHtml(name) : `<button type="button" class="ship-reference" data-reference="${escapeHtml(name)}">${escapeHtml(name)}</button>`}</li>`).join('')}</ul></div>` : ''}${skinControls ? `<div class="overview-panel"><div class="panel-title">SKINs</div>${skinControls}</div>` : ''}</div>
+      <div class="ship-art"><span class="ship-model-status" role="status">${modelContent}</span>
+        ${description}
+        <div class="ship-info-overlay">
+          ${characteristicIcons ? `<h3 class="panel-title">Ship Characteristics</h3>${characteristicIcons}` : ''}
+          ${quickStats ? `<h3 class="panel-title">Quick Stats</h3><div class="quick-stats">${quickStats}</div>` : ''}
+          ${bonusSections ? `<h3 class="panel-title">Ship Bonuses</h3><div class="ship-viewport-bonuses">
+            <div class="ship-bonus-content" role="group" aria-label="Ship bonuses">${bonusSections}</div>
+          </div>` : ''}
+        </div>
+        ${skinControls || variationPanel ? `<div class="ship-visual-overlay">
+          <div class="ship-drawer ship-visual-drawer">
+            <button class="ship-drawer-toggle" id="ship-visual-toggle" type="button"
+              aria-label="${[skinControls && 'SKINs', variationPanel && 'Variations'].filter(Boolean).join(' and ')}"
+              aria-controls="ship-visuals" aria-expanded="false"></button>
+            <div id="ship-visuals" inert>
+              ${skinControls ? `<section class="ship-skins"><h3 class="panel-title">SKINs</h3>${skinControls}</section>` : ''}
+              ${variationPanel}
+            </div>
+          </div>
+        </div>` : ''}
+      </div>
     </div>
     </div>
     <div class="ship-page-panel ship-page-panel-content" id="ship-attributes" role="tabpanel" aria-labelledby="ship-tab-attributes" tabindex="0" hidden></div>
     <div class="ship-page-panel ship-page-panel-content" id="ship-skills" role="tabpanel" aria-labelledby="ship-tab-skills" tabindex="0" hidden></div>`;
-  enhanceShipBonusLinks(document.querySelector('#ship-page [aria-label="Ship bonuses"]'), ship);
+  const bonusContent = document.querySelector('#ship-page .ship-bonus-content');
+  enhanceShipBonusLinks(bonusContent, ship, false, () => fitShipBonuses(bonusContent));
   const attributesPanel = document.getElementById('ship-attributes');
-  let attributesPending;
-  function showAttributes() {
-    attributesPanel.innerHTML = renderShipAttributes(ship);
-    attributesPanel.removeEventListener('ship-attributes-open', openAttributes);
-  }
-  function openAttributes() {
+  let attributesPending = false;
+  async function openAttributes() {
     if (attributesPending) return;
-    const loading = loadShipAttributeData(ship.typeId);
-    if (!loading) return showAttributes();
-    attributesPanel.innerHTML = '<p class="subhead" role="status">Loading ship attributes…</p>';
-    attributesPending = loading.then(() => {
-      if (attributesPanel.isConnected) showAttributes();
-    }, () => {
+    attributesPending = true;
+    try {
+      const loading = loadShipAttributeData(ship.typeId);
+      if (loading) {
+        attributesPanel.innerHTML = '<p class="subhead" role="status">Loading ship attributes…</p>';
+        await loading;
+      }
       if (!attributesPanel.isConnected) return;
-      attributesPanel.innerHTML = '<p class="subhead" role="status">Could not load ship attributes.</p>' +
+      attributesPanel.innerHTML = renderShipAttributes(ship);
+      attributesPanel.removeEventListener('ship-attributes-open', openAttributes);
+    } catch (error) {
+      if (!attributesPanel.isConnected) return;
+      console.error('Could not display ship attributes for ' + ship.name, error);
+      attributesPanel.innerHTML = '<p class="subhead" role="status">Could not display ship attributes.</p>' +
         '<button class="quiet-button" type="button">Retry</button>';
       attributesPanel.querySelector('button').addEventListener('click', openAttributes, { once: true });
-    }).finally(() => { attributesPending = undefined; });
+    } finally {
+      attributesPending = false;
+    }
   }
   attributesPanel.addEventListener('ship-attributes-open', openAttributes);
   const skillsPanel = document.getElementById('ship-skills');
   skillsPanel.addEventListener('ship-skills-open', () => renderShipSkillPanel(skillsPanel, ship), { once: true });
   const art = document.querySelector('#ship-page .ship-art');
   const skinPicker = document.querySelector('#ship-page .ship-skin-options');
+  const handles = art.querySelectorAll('.ship-drawer-toggle');
+  function setDrawerOpen(toggle, open) {
+    const panel = document.getElementById(toggle.getAttribute('aria-controls'));
+    toggle.setAttribute('aria-expanded', String(open));
+    panel.inert = !open;
+    if (panel.id === 'ship-description') art.querySelector('.ship-info-overlay').inert = open;
+    if (!open && shipHoverTrigger && panel.contains(shipHoverTrigger)) hideShipHoverTooltip();
+    toggle.focus({ preventScroll: true });
+  }
+  for (const handle of handles) {
+    handle.addEventListener('click', () => setDrawerOpen(handle, handle.getAttribute('aria-expanded') !== 'true'));
+  }
+  document.getElementById('ship-overview').addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    const open = [...handles].filter(handle => handle.getAttribute('aria-expanded') === 'true');
+    const active = open.find(handle => handle.parentElement.contains(event.target)) ?? open[0];
+    if (active) {
+      event.preventDefault();
+      setDrawerOpen(active, false);
+    }
+  });
+  if (bonusContent) shipOverlayObserver.observe(bonusContent.parentElement);
+  if (skinPicker) shipOverlayObserver.observe(art.querySelector('#ship-visuals'));
+  for (const image of art.querySelectorAll('.ship-variations [data-ship-snapshot]')) {
+    void applyShipSnapshot(image, image.dataset.shipSnapshot);
+  }
   if (hasModel) void showDefaultShipModel(art, ship, openedAt, false, skinPicker);
 
 }
@@ -1627,10 +1801,10 @@ function shipPreviewMarkup(ship) {
   return `<div class="ship-hover-top">${shipSnapshotImage(ship, 'ship-hover-image', image)}<div class="ship-hover-identity"><strong>${escapeHtml(ship.name)}</strong><span>${escapeHtml(shipHullLabel(ship, 'Ship'))}</span>${characteristicStrip}</div>${shipArtEmblem(ship.faction)}</div>${priceMarkup}${bonusList ? `<div data-hover-ship-bonuses>${bonusList}</div>` : ''}`;
 }
 function showShipHoverTooltip(trigger, ship) {
-  const factionName = trigger.dataset.factionTooltip;
+  const tooltipName = trigger.dataset.factionTooltip || (trigger.closest('.ship-variations') && trigger.dataset.reference);
   const hullTooltip = trigger.matches('.ship-tree-hull-symbol')
     ? trigger.closest('.ship-tree-group').querySelector('.ship-tree-hull-tooltip') : null;
-  if (!ship && !factionName && !hullTooltip) return;
+  if (!ship && !tooltipName && !hullTooltip) return;
   if (!shipHoverTooltip) {
     shipHoverTooltip = document.createElement('div');
     shipHoverTooltip.className = 'ship-hover-tooltip';
@@ -1640,16 +1814,16 @@ function showShipHoverTooltip(trigger, ship) {
   }
   shipHoverTrigger = trigger;
   shipHoverTooltip.classList.toggle('ship-hover-tooltip-catalog', Boolean(trigger.closest('#catalog-view')));
-  shipHoverTooltip.classList.toggle('ship-hover-tooltip-name', Boolean(factionName));
+  shipHoverTooltip.classList.toggle('ship-hover-tooltip-name', Boolean(tooltipName));
   shipHoverTooltip.classList.toggle('ship-hover-tooltip-hull', Boolean(hullTooltip));
   shipHoverTooltip.setAttribute('role', hullTooltip ? 'group' : 'tooltip');
   if (hullTooltip) shipHoverTooltip.replaceChildren(hullTooltip.content.cloneNode(true));
-  else if (factionName) shipHoverTooltip.textContent = factionName;
+  else if (tooltipName) shipHoverTooltip.textContent = tooltipName;
   else shipHoverTooltip.innerHTML = shipPreviewMarkup(ship);
   shipHoverTooltip.hidden = false;
   shipHoverTooltip.scrollTop = 0;
   positionShipHoverTooltip(trigger);
-  if (ship && !factionName && !hullTooltip) {
+  if (ship && !tooltipName && !hullTooltip) {
     enhanceShipBonusLinks(shipHoverTooltip.querySelector('[data-hover-ship-bonuses]'), ship, true, () => {
       if (shipHoverTrigger === trigger && !shipHoverTooltip.hidden) positionShipHoverTooltip(trigger);
     });
@@ -1661,7 +1835,6 @@ function showShipHoverTooltip(trigger, ship) {
 }
 function positionShipHoverTooltip(trigger) {
   shipHoverTooltip.style.maxHeight = '';
-  shipHoverTooltip.style.removeProperty('--ship-hover-bonus-size');
   const anchor = trigger.getBoundingClientRect();
   const gutter = 12;
   if (shipHoverTooltip.classList.contains('ship-hover-tooltip-catalog')) {
@@ -1681,17 +1854,10 @@ function positionShipHoverTooltip(trigger) {
 }
 function positionCatalogShipTooltip(tooltip, anchor, gutter) {
   tooltip.style.maxHeight = `${Math.max(0, window.innerHeight - 2 * gutter)}px`;
-  if (tooltip.querySelector('.ship-hover-bonuses') && tooltip.scrollHeight > tooltip.clientHeight) {
-    // Find the largest bonus font that fits, to the nearest tenth of a pixel.
-    let low = 10;
-    let high = 100;
-    while (low < high) {
-      const size = Math.ceil((low + high) / 2);
-      tooltip.style.setProperty('--ship-hover-bonus-size', `${size / 10}px`);
-      if (tooltip.scrollHeight <= tooltip.clientHeight) low = size;
-      else high = size - 1;
-    }
-    tooltip.style.setProperty('--ship-hover-bonus-size', `${low / 10}px`);
+  const bonuses = tooltip.querySelector('.ship-hover-bonuses');
+  if (bonuses) {
+    bonuses.style.fontSize = '';
+    if (tooltip.scrollHeight > tooltip.clientHeight) bonuses.style.fontSize = 'var(--type-micro)';
   }
 
   const { width, height } = tooltip.getBoundingClientRect();
@@ -1773,7 +1939,9 @@ window.addEventListener('resize', hideShipHoverTooltip);
 window.addEventListener('resize', fitPageTitles);
 document.fonts.addEventListener('loadingdone', () => {
   fitPageTitles();
-  fitSingleLineTitle(databaseContent.querySelector('.last-viewed-copy strong'), 12, true);
+  const bonuses = document.querySelector('#ship-overview .ship-bonus-content');
+  if (bonuses) fitShipBonuses(bonuses);
+  fitSingleLineTitle(databaseContent.querySelector('.last-viewed-copy strong'), true);
 });
 
 const lastViewedTitleWidths = new WeakMap();
@@ -1781,7 +1949,7 @@ const lastViewedTitleObserver = new ResizeObserver(entries => {
   for (const { target, contentRect: { width } } of entries) {
     if (!width || lastViewedTitleWidths.get(target) === width) continue;
     lastViewedTitleWidths.set(target, width);
-    fitSingleLineTitle(target.querySelector('strong'), 12, true);
+    fitSingleLineTitle(target.querySelector('strong'), true);
   }
 });
 
@@ -1789,20 +1957,18 @@ function fitPageTitles() {
   fitSingleLineTitle(document.querySelector('#page-view:not([hidden]) .ship-title-row > h2'));
 }
 
-function fitSingleLineTitle(title, minimumSize = 14, noWrapByDefault = false) {
+function fitSingleLineTitle(title, noWrapByDefault = false) {
   if (!title) return;
   const availableWidth = title.parentElement.clientWidth;
   if (!availableWidth) return;
 
   title.style.fontSize = '';
   title.style.whiteSpace = noWrapByDefault ? '' : 'nowrap';
-  const titleWidth = title.scrollWidth;
-  if (titleWidth <= availableWidth) return;
-
-  const fontSize = parseFloat(getComputedStyle(title).fontSize);
-  const fittedSize = fontSize * (availableWidth - 1) / titleWidth;
-  title.style.fontSize = `${Math.max(minimumSize, fittedSize)}px`;
-  if (fittedSize < minimumSize) title.style.whiteSpace = 'normal';
+  if (title.scrollWidth <= availableWidth) return;
+  title.style.fontSize = 'var(--type-heading)';
+  if (title.scrollWidth <= availableWidth) return;
+  title.style.fontSize = 'var(--type-body)';
+  if (title.scrollWidth > availableWidth) title.style.whiteSpace = 'normal';
 }
 
 function openPage(id, trackHistory = true) {
@@ -2100,6 +2266,7 @@ function showCatalog(trackHistory = true, filters, position) {
   document.title = 'EVE Database — Ship Database';
   window.scrollTo(0, 0);
   const status = document.getElementById('ship-catalog-status');
+  warmShipPreviewEngine(document.getElementById('catalog-view'));
   if (typeof renderCatalog === 'function') {
     status.hidden = true;
     renderCatalog(Boolean(filters), filters, position);
@@ -2348,31 +2515,36 @@ shipPage.addEventListener('keydown', event => {
   if (event.target.matches('[data-ship-tab]')) navigateInformationTabs(event);
 });
 let activePageId = null;
-showDatabase('home', false);
-warmShipPreviewEngine(databaseHub);
+const linkedSolarSystem = /^#solar-system=(\d{1,8})$/.exec(location.hash);
+if (linkedSolarSystem) showDatabase('combat-map', false, {
+  solarSystemId: Number(linkedSolarSystem[1])
+});
+else showDatabase('home', false);
 startCharacterProfiles();
-const updateSettings = document.getElementById('app-update-settings');
 const localBrowserSettings = location.origin === 'http://127.0.0.1:47654' ? {
   getVersion: () => requestBrowserSetting('app-version'),
+  getVersionStatus: () => requestBrowserSetting('app-version-status'),
   checkForUpdates: () => window.open('https://github.com/DavidKDean/eve-database/releases/latest', '_blank', 'noopener,noreferrer'),
   openModelPacks: () => requestBrowserSetting('open-model-packs'),
   modelPacksLocation: () => requestBrowserSetting('model-packs-location'),
   moveModelPacks: () => requestLocalBrowserApi('move-model-packs'),
-  installModelPacks: () => requestBrowserSetting('install-model-packs'),
+  checkModelPacks: () => requestBrowserSetting('check-model-packs'),
+  installModelPacks: token => requestBrowserSetting('install-model-packs', token),
   modelPacksProgress: () => requestBrowserSetting('model-packs-progress')
 } : undefined;
 const appSettingsActions = window.eveDesktop ?? localBrowserSettings;
-async function requestBrowserSetting(action) {
-  const result = await requestLocalBrowserApi(action);
+async function requestBrowserSetting(action, value = null) {
+  const result = await requestLocalBrowserApi(action, value);
   if (result.error) throw new Error(result.error);
   return result.data;
 }
-const loadAppVersion = appSettingsActions?.getVersion;
 if (appSettingsActions?.modelPacksLocation && appSettingsActions?.moveModelPacks) {
   const settings = document.getElementById('model-packs-settings');
   const label = document.getElementById('model-packs-location');
   const button = document.getElementById('move-model-packs');
   const install = document.getElementById('install-model-packs');
+  const check = document.getElementById('check-model-packs');
+  let packToken;
   const progress = document.getElementById('model-packs-progress');
   const status = document.getElementById('model-packs-install-status');
   const transfer = document.getElementById('model-packs-transfer');
@@ -2381,41 +2553,61 @@ if (appSettingsActions?.modelPacksLocation && appSettingsActions?.moveModelPacks
     settings.hidden = false;
   }).catch(() => {});
   button.addEventListener('click', async () => {
-    button.disabled = true;
-    install.disabled = true;
-    button.textContent = 'Moving model packs…';
+    check.disabled = button.disabled = install.disabled = true;
+    const originalLabel = button.textContent;
+    button.textContent = 'Moving model pack…';
     try {
       const result = await appSettingsActions.moveModelPacks();
       if (result.error) showToast(result.error);
       else if (result.data) {
         label.textContent = result.data;
+        status.hidden = install.hidden = true;
+        packToken = undefined;
         showToast('Model packs moved.');
       }
     } catch {
       showToast('Could not move the model packs.');
     } finally {
-      button.textContent = 'Move model packs';
-      button.disabled = install.disabled = false;
+      button.textContent = originalLabel;
+      check.disabled = button.disabled = install.disabled = false;
     }
   });
-  if (appSettingsActions.installModelPacks && appSettingsActions.modelPacksProgress) {
+  if (appSettingsActions.checkModelPacks && appSettingsActions.installModelPacks && appSettingsActions.modelPacksProgress) {
     function formatPackBytes(bytes) {
       if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(2)} GB`;
       if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(1)} MB`;
-      return `${Math.floor(bytes / 1000)} KB`;
+      if (bytes >= 1000) return `${(bytes / 1000).toFixed(1)} KB`;
+      return `${bytes} B`;
     }
 
     function showPackProgress(result) {
       if (!result) return;
-      install.hidden = false;
-      install.disabled = button.disabled = Boolean(result.running);
+      check.hidden = false;
+      if (result.phase === 'installed' || result.phase === 'current' || result.fresh === false) {
+        check.textContent = 'Update model pack';
+      } else if (result.fresh) {
+        check.textContent = 'Install model pack';
+      }
+      packToken = result.token;
+      install.hidden = result.phase !== 'available';
+      install.disabled = check.disabled = button.disabled = Boolean(result.running);
       progress.hidden = !result.running;
       status.hidden = result.phase === 'idle';
-      transfer.hidden = !result.running;
+      transfer.hidden = !result.running || result.phase === 'checking';
       if (result.running) {
+        if (result.phase === 'checking') {
+          if (result.count) {
+            progress.value = Math.floor(result.checked * 100 / result.count);
+            status.textContent = `Checking installed files · ${result.checked.toLocaleString()} of ${result.count.toLocaleString()}`;
+          } else {
+            progress.removeAttribute('value');
+            status.textContent = 'Checking model packs…';
+          }
+          setTimeout(() => void refreshPackProgress(), 800);
+          return;
+        }
         progress.value = Math.floor(result.bytes * 100 / result.totalBytes);
         const phase = {
-          checking: 'Checking installed packs',
           downloading: 'Downloading',
           extracting: 'Verifying and extracting'
         }[result.phase];
@@ -2433,7 +2625,15 @@ if (appSettingsActions?.modelPacksLocation && appSettingsActions?.moveModelPacks
         transfer.textContent = details.join(' · ');
         setTimeout(() => void refreshPackProgress(), 800);
       } else {
-        status.textContent = result.error ?? (result.phase === 'installed' ? 'Model packs installed.' : '');
+        const size = formatPackBytes(result.totalBytes);
+        if (result.phase === 'available' || result.phase === 'unavailable') {
+          status.textContent = `Model packs v${result.version} · ${result.files.toLocaleString()} ${result.files === 1 ? 'file' : 'files'} · Download size ${size}`;
+        } else if (result.phase === 'current') {
+          status.textContent = `Model packs v${result.version} · All files verified. Nothing to download.`;
+        } else {
+          status.textContent = result.error ?? (result.phase === 'installed' ? 'Model packs installed.' : '');
+        }
+        if (result.warning) status.textContent += ' ' + result.warning;
       }
     }
     async function refreshPackProgress() {
@@ -2444,24 +2644,52 @@ if (appSettingsActions?.modelPacksLocation && appSettingsActions?.moveModelPacks
       }
     }
     void refreshPackProgress();
-    install.addEventListener('click', async () => {
-      install.disabled = button.disabled = true;
+    async function performPackAction(action) {
+      install.disabled = check.disabled = button.disabled = true;
       try {
-        showPackProgress(await appSettingsActions.installModelPacks());
+        showPackProgress(await action());
       } catch {
-        install.disabled = button.disabled = false;
-        showToast('Could not start the model pack installation.');
+        install.disabled = check.disabled = button.disabled = false;
+        showToast('Could not start the model pack operation.');
       }
-    });
+    }
+    check.addEventListener('click', () => performPackAction(appSettingsActions.checkModelPacks));
+    install.addEventListener('click', () => performPackAction(() => appSettingsActions.installModelPacks(packToken)));
   }
 }
-if (loadAppVersion) {
-  void loadAppVersion().then(version => {
-    if (!version) return;
-    const label = document.getElementById('app-version');
-    label.textContent = `Version ${version}`;
-    updateSettings.hidden = label.hidden = false;
-  }).catch(error => console.warn('Could not load app version', error));
+if (appSettingsActions?.getVersion) {
+  const dialog = document.getElementById('character-profiles');
+  const label = document.getElementById('app-version');
+  let nextCheck = 0;
+  let checking = false;
+  async function refreshVersionStatus(force = false) {
+    if (checking || (!force && Date.now() < nextCheck)) return;
+    checking = true;
+    try {
+      const version = await appSettingsActions.getVersion();
+      if (!version) return;
+      label.textContent = `Version ${version}`;
+      label.hidden = false;
+      delete label.dataset.state;
+      label.title = 'Checking for app updates…';
+      const result = await appSettingsActions.getVersionStatus?.();
+      if (!result) throw new Error('Version check unavailable');
+      label.dataset.state = result.outdated ? 'outdated' : 'current';
+      label.title = result.outdated ? `Version ${result.latest} is available` : `Up to date · Latest release ${result.latest}`;
+      nextCheck = Date.now() + 15 * 60_000;
+    } catch {
+      delete label.dataset.state;
+      label.title = 'Could not verify the latest app version.';
+      nextCheck = Date.now() + 60_000;
+    } finally {
+      checking = false;
+      label.setAttribute('aria-label', `${label.textContent} · ${label.title}`);
+    }
+  }
+  dialog.addEventListener('toggle', () => {
+    if (dialog.open) void refreshVersionStatus();
+  });
+  document.getElementById('check-app-updates').addEventListener('click', () => void refreshVersionStatus(true));
 }
 for (const [id, action] of [
   ['check-app-updates', appSettingsActions?.checkForUpdates],
@@ -2470,7 +2698,6 @@ for (const [id, action] of [
   if (!action) continue;
   const button = document.getElementById(id);
   button.hidden = false;
-  if (id === 'check-app-updates') updateSettings.hidden = false;
   button.addEventListener('click', async () => {
     button.disabled = true;
     try {

@@ -22,6 +22,7 @@ test('moves extracted packs, persists the location and removes only managed file
     await fs.writeFile(path.join(first, 'notes.txt'), 'destination notes');
     const packs = createModelPackLocation(profile);
     assert.equal(await packs.directory(), original);
+    assert.equal(await packs.hasResources(), true);
     const moved = await packs.move(first);
     assert.equal(await packs.directory(), moved);
     assert.equal(await fs.readFile(path.join(moved, key), 'utf8'), 'extracted pack bytes');
@@ -29,6 +30,7 @@ test('moves extracted packs, persists the location and removes only managed file
     assert.equal(await fs.readFile(path.join(original, 'notes.txt'), 'utf8'), 'original notes');
     const reopened = createModelPackLocation(profile);
     assert.equal(await reopened.directory(), moved);
+    assert.equal(await reopened.hasResources(), true);
     await fs.writeFile(path.join(moved, 'aa', 'untouched.txt'), 'unrelated');
     const linked = path.join(moved, 'bb');
     const external = path.join(root, 'external');

@@ -217,10 +217,10 @@ window.shipCatalogSeed.push(
       Armor: [['EHP', '518.52']],
       Structure: [['EHP', '597.01'], ...['EM', 'Thermal', 'Kinetic', 'Explosive'].map(type => [type + ' resistance', '33%'])],
       Navigation: [['Ansiblex activation cost', '4000 GJ']],
-      Targeting: [['Maximum directional scan range', '14.36 AU']]
+      Targeting: [['Maximum directional scan range', '14.36 AU']],
+      Capacitor: [['Capacitor recharge time', '2m 30s']]
     },
     additionalAttributeGroups: [
-      { group: 'Capacitor', values: [['Capacitor Capacity', '275 GJ'], ['Capacitor recharge time', '2m 30s']] },
       { group: 'Electronic Resistances', values: [['Capacitor Warfare Resistance', '0%'], ['Sensor Warfare Resistance', '0%'], ['Stasis Webifier Resistance', '0%'], ['Weapon Disruption Resistance', '0%']] }
     ],
     masteryTiers: [
@@ -259,10 +259,10 @@ window.shipCatalogSeed.push(
       Armor: [['EHP', '666.67']],
       Structure: [['EHP', '746.27'], ...['EM', 'Thermal', 'Kinetic', 'Explosive'].map(type => [type + ' resistance', '33%'])],
       Navigation: [['Ansiblex activation cost', '4000 GJ']],
-      Targeting: [['Maximum directional scan range', '14.36 AU']]
+      Targeting: [['Maximum directional scan range', '14.36 AU']],
+      Capacitor: [['Capacitor recharge time', '3m 5s']]
     },
     additionalAttributeGroups: [
-      { group: 'Capacitor', values: [['Capacitor Capacity', '370 GJ'], ['Capacitor recharge time', '3m 5s']] },
       { group: 'Electronic Resistances', values: [['Capacitor Warfare Resistance', '0%'], ['Sensor Warfare Resistance', '0%'], ['Stasis Webifier Resistance', '0%'], ['Weapon Disruption Resistance', '0%']] }
     ],
     masteryTiers: ['I', 'II', 'III', 'IV', 'V'].map(tier => ({
@@ -296,10 +296,10 @@ window.shipCatalogSeed.push(
       Armor: [['EHP', '481.48']],
       Structure: [['EHP', '410.45'], ...['EM', 'Thermal', 'Kinetic', 'Explosive'].map(type => [type + ' resistance', '33%'])],
       Navigation: [['Ansiblex activation cost', '4000 GJ']],
-      Targeting: [['Maximum directional scan range', '14.36 AU']]
+      Targeting: [['Maximum directional scan range', '14.36 AU']],
+      Capacitor: [['Capacitor recharge time', '2m 30s']]
     },
     additionalAttributeGroups: [
-      { group: 'Capacitor', values: [['Capacitor Capacity', '270 GJ'], ['Capacitor recharge time', '2m 30s']] },
       { group: 'Electronic Resistances', values: [['Capacitor Warfare Resistance', '0%'], ['Sensor Warfare Resistance', '0%'], ['Stasis Webifier Resistance', '0%'], ['Weapon Disruption Resistance', '0%']] }
     ],
     masteryTiers: ['I', 'II', 'III', 'IV', 'V'].map(tier => ({
@@ -333,10 +333,10 @@ window.shipCatalogSeed.push(
       Armor: [['EHP', '1,037.04']],
       Structure: [['EHP', '1,119.40'], ...['EM', 'Thermal', 'Kinetic', 'Explosive'].map(type => [type + ' resistance', '33%'])],
       Navigation: [['Ansiblex activation cost', '4000 GJ']],
-      Targeting: [['Maximum directional scan range', '14.36 AU']]
+      Targeting: [['Maximum directional scan range', '14.36 AU']],
+      Capacitor: [['Capacitor recharge time', '3m 20s']]
     },
     additionalAttributeGroups: [
-      { group: 'Capacitor', values: [['Capacitor Capacity', '400 GJ'], ['Capacitor recharge time', '3m 20s']] },
       { group: 'Electronic Resistances', values: [['Capacitor Warfare Resistance', '0%'], ['Sensor Warfare Resistance', '0%'], ['Stasis Webifier Resistance', '0%'], ['Weapon Disruption Resistance', '0%']] }
     ],
     masteryTiers: ['I', 'II', 'III', 'IV', 'V'].map(tier => ({
@@ -370,10 +370,10 @@ window.shipCatalogSeed.push(
       Armor: [['EHP', '925.93']],
       Structure: [['EHP', '858.21'], ...['EM', 'Thermal', 'Kinetic', 'Explosive'].map(type => [type + ' resistance', '33%'])],
       Navigation: [['Ansiblex activation cost', '4000 GJ']],
-      Targeting: [['Maximum directional scan range', '14.36 AU']]
+      Targeting: [['Maximum directional scan range', '14.36 AU']],
+      Capacitor: [['Capacitor recharge time', '2m 45s']]
     },
     additionalAttributeGroups: [
-      { group: 'Capacitor', values: [['Capacitor Capacity', '330 GJ'], ['Capacitor recharge time', '2m 45s']] },
       { group: 'Electronic Resistances', values: [['Capacitor Warfare Resistance', '0%'], ['Sensor Warfare Resistance', '0%'], ['Stasis Webifier Resistance', '0%'], ['Weapon Disruption Resistance', '0%']] }
     ],
     masteryTiers: ['I', 'II', 'III', 'IV', 'V'].map(tier => ({
@@ -409,10 +409,10 @@ window.shipCatalogSeed.push(
       Armor: [['EHP', '888.89']],
       Structure: [['EHP', '708.96'], ...['EM', 'Thermal', 'Kinetic', 'Explosive'].map(type => [type + ' resistance', '33%'])],
       Navigation: [['Ansiblex activation cost', '4000 GJ']],
-      Targeting: [['Maximum directional scan range', '14.36 AU']]
+      Targeting: [['Maximum directional scan range', '14.36 AU']],
+      Capacitor: [['Capacitor recharge time', '3m 20s']]
     },
     additionalAttributeGroups: [
-      { group: 'Capacitor', values: [['Capacitor Capacity', '400 GJ'], ['Capacitor recharge time', '3m 20s']] },
       { group: 'Electronic Resistances', values: [['Capacitor Warfare Resistance', '0%'], ['Sensor Warfare Resistance', '0%'], ['Stasis Webifier Resistance', '0%'], ['Weapon Disruption Resistance', '0%']] }
     ],
     masteryTiers: ['I', 'II', 'III', 'IV', 'V'].map(tier => ({
@@ -654,7 +654,7 @@ window.shipCatalogSeed.push(
         { group: 'Drones', values: [['Drone capacity', '10 m³'], ['Drone bandwidth', '10 Mbit/sec']] },
         { group: 'Inventory', values: [['Volume', '24,500.0 m³ (2,500.0 m³ Packaged)'], ['Capacity', '135 m³']] },
         { group: 'Electronic Resistances', values: [['Capacitor Warfare Resistance', '0%'], ['Sensor Warfare Resistance', '0%'], ['Stasis Webifier Resistance', '0%'], ['Weapon Disruption Resistance', '0%']] },
-        { group: 'Fitting', values: [['CPU Output', '125.0 tf'], ['Powergrid Output', '25.0 MW'], ['Turret Hardpoints', '2'], ['Launcher Hardpoints', '1'], ['High Power Slots', '2'], ['Medium Power Slots', '2'], ['Low Power Slots', '2'], ['Drones', '10.0 m³']] }
+        { group: 'Fitting', values: [['CPU Output', '125.0 tf'], ['Powergrid Output', '25.0 MW'], ['Turret Hardpoints', '2'], ['Launcher Hardpoints', '1'], ['High Power Slots', '2'], ['Medium Power Slots', '2'], ['Low Power Slots', '2']] }
       ],
       summary: [
         'The Velator is the Gallente corvette. Gallente pilots can receive one at no cost by selecting “Board my Corvette” while docked in a station. It has no blueprint and cannot be manufactured or reprocessed.',

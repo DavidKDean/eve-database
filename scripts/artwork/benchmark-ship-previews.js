@@ -142,13 +142,13 @@ async function main() {
                   ms, frame: Boolean(frame), page: document.querySelector('#ship-page h2')?.textContent,
                   snapshot: await getShipSnapshot(id)
                 };
-                const skin = ${verifySkins} && document.querySelector('#ship-page button[data-ship-skin]:not([data-ship-skin=""]):not([disabled])');
+                const skin = ${verifySkins} && document.querySelector('#ship-page button[data-ship-skin]:enabled:not([data-ship-skin=""])');
                 if (skin) {
                   skin.click();
                   for (let tick = 0; tick < 150; tick++) {
                     const status = document.querySelector('.ship-model-status')?.textContent;
                     if (status !== 'Applying SKIN…') {
-                      result.skin = { name: skin.getAttribute('aria-label'), applied: skin.getAttribute('aria-pressed') === 'true' && frame.isConnected };
+                      result.skin = { name: skin.title, applied: skin.getAttribute('aria-pressed') === 'true' && frame.isConnected && !status };
                       break;
                     }
                     await new Promise(resolve => setTimeout(resolve, 100));

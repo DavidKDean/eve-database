@@ -103,7 +103,7 @@ window.shipCatalogSeed.push(
         { group: 'Drones', values: [['Drone capacity', '5 m³'], ['Drone bandwidth', '5 Mbit/sec']] },
         { group: 'Inventory', values: [['Volume', '15,800.0 m³ (2,500.0 m³ Packaged)'], ['Capacity', '120 m³']] },
         { group: 'Electronic Resistances', values: [['Capacitor Warfare Resistance', '0%'], ['Sensor Warfare Resistance', '0%'], ['Stasis Webifier Resistance', '0%'], ['Weapon Disruption Resistance', '0%']] },
-        { group: 'Fitting', values: [['CPU Output', '130.0 tf'], ['Powergrid Output', '24.0 MW'], ['Turret Hardpoints', '2'], ['Launcher Hardpoints', '2'], ['High Power Slots', '2'], ['Medium Power Slots', '2'], ['Low Power Slots', '2'], ['Drones', '5.0 m³']] }
+        { group: 'Fitting', values: [['CPU Output', '130.0 tf'], ['Powergrid Output', '24.0 MW'], ['Turret Hardpoints', '2'], ['Launcher Hardpoints', '2'], ['High Power Slots', '2'], ['Medium Power Slots', '2'], ['Low Power Slots', '2']] }
       ],
       summary: [
         'The Reaper is the Minmatar corvette. Minmatar pilots can receive one at no cost by selecting “Board my Corvette” while docked in a station. It has no blueprint and cannot be manufactured or reprocessed.',

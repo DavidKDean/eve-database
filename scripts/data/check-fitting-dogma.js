@@ -131,6 +131,32 @@ const skillRank = id => rank(fit.dogma.types[id].name.toLowerCase());
 const displayedHullStats = vm.runInContext('fittingDogmaHullStats', context);
 const fittingHullIds = vm.runInContext('evePlanningData.hulls.map(hull => hull[10])', context);
 const shipsByTypeId = new Map(ships.map(ship => [ship.typeId, ship]));
+// Check unfitted ship pages against the independent fitting export, before applying pilot skills.
+for (const ship of ships) {
+  const base = fit.dogma.types[ship.typeId].attributes;
+  const rows = new Map(ship.page.attributes.flatMap(group => group.values));
+  const checkBase = (label, value, unit = '') => {
+    const expected = value.toLocaleString('en-US', { maximumFractionDigits: 3 }) + unit;
+    assert.equal(rows.get(label), expected, ship.name + ': ' + label);
+  };
+  checkBase('Maximum velocity', base[37], ' m/sec');
+  checkBase('Maximum target range', base[76] / 1000, ' km');
+  const cargo = context.fittingBayCapacities[ship.typeId][0];
+  if (cargo || rows.has('Capacity')) checkBase('Capacity', cargo, ' m³');
+  if (base[3020]) checkBase('Frigate Escape Bay', base[3020]);
+  if (base[188]) checkBase('Cargo Scan Resistance', base[188] * 100, '%');
+  if (base[2253] !== undefined) checkBase('ECM Resistance', (1 - base[2253]) * 100, '%');
+  if (base[6463] !== undefined) checkBase('Remote Capacitor Transmitter Impedance', (1 - base[6463]) * 100, '%');
+  if (base[3133]) {
+    checkBase('Conduit Jump Passenger Count', base[3133]);
+    checkBase('Conduit Jump Consumption Amount', base[3131], ' units');
+  }
+  if (base[3105]) assert.ok(rows.get('Recloner Consumption Type'), ship.name + ': missing recloner fuel');
+  if (base[2055]) {
+    checkBase('Fighter Hangar Capacity', base[2055], ' m³');
+    checkBase('Launch Tubes', base[2216]);
+  }
+}
 for (const id of fittingHullIds) {
   const ship = shipsByTypeId.get(id);
   assert.ok(ship, `Missing fitting hull page for ${id}`);

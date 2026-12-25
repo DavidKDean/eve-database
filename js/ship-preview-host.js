@@ -39,6 +39,7 @@ const previewFiles = new Map([
   ['index.html', 'text/html; charset=utf-8'],
   ['preview.css', 'text/css; charset=utf-8'],
   ['preview.js', 'text/javascript; charset=utf-8'],
+  ['solar-system-preview.js', 'text/javascript; charset=utf-8'],
   ['ships.json', 'application/json; charset=utf-8'],
   ['shader-packages.json', 'application/json; charset=utf-8'],
   ['vendor/ccpwgl2_int.min.js', 'text/javascript; charset=utf-8'],
@@ -66,7 +67,8 @@ function versionedPreviewFile(filename, decode) {
   };
 }
 
-function createShipPreviewHost(directory, cacheDirectory, fetchResource, modelPackDirectory) {
+function createShipPreviewHost(directory, cacheDirectory, fetchResource, modelPackDirectory,
+  clientDirectory = 'C:/CCP/EVE/ResFiles', resourceDirectory = path.join(directory, previewPath, 'resources')) {
   const previewDirectory = path.join(directory, previewPath);
   const previewSources = new Map();
   for (const file of previewFiles.keys()) {
@@ -192,11 +194,12 @@ function createShipPreviewHost(directory, cacheDirectory, fetchResource, modelPa
     if (pending.has(key)) return pending.get(key);
     const request = (async () => {
       const cachedFile = path.join(cacheDirectory, path.basename(key));
-      const bundledFile = path.join(previewDirectory, 'resources', key);
-      const installedFile = path.join('C:/CCP/EVE/ResFiles', key);
+      const bundledFile = path.join(resourceDirectory, key);
       const digest = key.split('_').at(-1);
       const valid = bytes => bytes && createHash('md5').update(bytes).digest('hex') === digest;
-      const localFiles = [bundledFile, installedFile, cachedFile];
+      const localFiles = [bundledFile];
+      if (clientDirectory) localFiles.push(path.join(clientDirectory, key));
+      localFiles.push(cachedFile);
       const packDirectory = typeof modelPackDirectory === 'function' ? await modelPackDirectory() : modelPackDirectory;
       if (packDirectory) localFiles.unshift(path.join(packDirectory, key));
       for (const file of localFiles) {

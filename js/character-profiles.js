@@ -43,10 +43,11 @@ if (!window.eveCharacters && location.origin === 'http://127.0.0.1:47654') {
     cancel: () => characterRequest('cancel'),
     refresh: id => characterRequest('refresh', id),
     disconnect: id => characterRequest('disconnect', id),
+    pilotLocation: id => characterRequest('pilot-location', id),
+    sendRoute: route => characterRequest('send-route', route),
     listFittings: id => characterRequest('list-fittings', id),
     saveFitting: fit => characterRequest('save-fitting', fit),
-    deleteFitting: fit => characterRequest('delete-fitting', fit),
-    lookup: name => characterRequest('lookup', name)
+    deleteFitting: fit => characterRequest('delete-fitting', fit)
   };
 }
 
@@ -54,6 +55,8 @@ const activeProfileKey = 'eve-active-profile-v1';
 const characterBridge = window.eveCharacters;
 let authorizeEveFittings;
 let authorizeEveFitWrite;
+let authorizeEveWaypoints;
+let authorizeEveLocation;
 let activeProfileId = null;
 let linkedProfiles = [];
 let activeCharacterRanks = null;
@@ -70,8 +73,8 @@ function activeLinkedProfile() {
 
 const emptyCharacterPortrait = 'assets/icons/ui/empty-profile.webp';
 
-function characterPortraitUrl(id) {
-  return /^\d+$/.test(id) ? `https://images.evetech.net/characters/${id}/portrait?size=64` : null;
+function characterPortraitUrl(id, size = 64) {
+  return /^\d+$/.test(id) ? `https://images.evetech.net/characters/${id}/portrait?size=${size}` : null;
 }
 
 function readLearnedSkillRank(name) {
@@ -108,6 +111,7 @@ function applyCharacterProfile(id) {
   }
   if (refreshViews) refreshProfileSkillViews();
   if (typeof syncFittingPilotFits === 'function') void syncFittingPilotFits(linked);
+  window.dispatchEvent(new Event('eve-pilot-changed'));
 }
 
 function startCharacterProfiles() {
@@ -116,42 +120,46 @@ function startCharacterProfiles() {
   const quickOptions = byId('profile-quick-switch-options');
   const dialog = byId('character-profiles');
   const activeControls = byId('active-character-controls');
-  const selectLabel = byId('active-character-label');
+  const portrait = byId('active-character-portrait');
+  const cloneBadge = byId('active-character-clone');
+  const synced = byId('character-profile-synced');
   const pilotName = byId('active-character-name');
   const select = byId('active-character-profile');
   const summary = byId('character-profile-summary');
+  const organizations = summary.querySelector('.profile-organizations');
+  const attributes = summary.querySelector('.profile-attributes');
   const status = byId('character-profile-status');
   const refresh = byId('refresh-character-profile');
   const remove = byId('remove-character-profile');
   const connect = byId('connect-eve-character');
-  const lookupButton = byId('open-character-lookup');
-  const lookupDialog = byId('character-lookup-dialog');
-  const lookupForm = byId('lookup-character-profile');
-  const lookupStatus = byId('character-lookup-status');
   const updatePermissions = byId('update-character-permissions');
   const signInHint = byId('character-sign-in-hint');
   const cancel = byId('cancel-eve-sign-in');
   const numberFormat = new Intl.NumberFormat();
   let clientId;
   let pending = false;
-  let fittingSignIn = false;
-  let fittingWritePilotId;
+  let signInPurpose;
+  let authorizationPilotId;
 
   function renderSignIn() {
     const linked = Boolean(activeLinkedProfile());
-    signInHint.hidden = linked && !fittingSignIn;
-    signInHint.textContent = fittingSignIn === 'write'
+    signInHint.hidden = !characterBridge || (linked && !signInPurpose);
+    signInHint.textContent = signInPurpose === 'location'
+      ? 'Authorize EVE to show your current system and docked station and start routes from your location on the Map.'
+      : signInPurpose === 'route'
+      ? 'Sign in with EVE to allow waypoint updates. You’ll review the route before sending it.'
+      : signInPurpose === 'write'
       ? 'Sign in as the selected pilot to update their EVE permissions.'
       : 'Connect an EVE pilot to authorize skills, training queue, implants, and saved fittings in one sign-in.';
-    connect.textContent = fittingSignIn ? 'Authorize EVE Character' :
+    connect.textContent = signInPurpose ? 'Authorize EVE Character' :
       linked ? 'Connect Another Character' : 'Connect EVE Character';
-    connect.className = linked && !fittingSignIn ? 'quiet-button' : 'primary-button';
+    connect.className = linked && !signInPurpose ? 'quiet-button' : 'primary-button';
   }
 
-  function profileDetails(rows) {
-    return `<dl class="profile-details">${rows.map(([label, value]) =>
+  function profileDetailRows(rows) {
+    return rows.map(([label, value]) =>
       `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(String(value ?? '—'))}</dd></div>`
-    ).join('')}</dl>`;
+    ).join('');
   }
 
   function publicDetails(profile) {
@@ -168,13 +176,26 @@ function startCharacterProfiles() {
     return `<span class="profile-clone-badge" data-clone-state="${state}" title="Inferred from ESI data"><span aria-hidden="true">${state === 'omega' ? 'Ω' : 'α'}</span> ${trainingRateNames[state]}</span>`;
   }
 
+  function fitProfileNames() {
+    if (!organizations.clientWidth) return;
+    pilotName.style.fontSize = '';
+    const names = [...organizations.querySelectorAll('dd')];
+    for (const name of names) name.style.fontSize = '';
+    const longPilotName = pilotName.offsetHeight > parseFloat(getComputedStyle(pilotName).lineHeight);
+    const wrapped = names.filter(name => name.offsetHeight > parseFloat(getComputedStyle(name).lineHeight));
+    if (longPilotName) pilotName.style.fontSize = 'var(--type-body)';
+    for (const name of wrapped) name.style.fontSize = 'var(--type-label)';
+  }
+  const profileNameObserver = new ResizeObserver(fitProfileNames);
+  profileNameObserver.observe(organizations);
+
   function renderProfiles() {
     const linked = activeLinkedProfile();
     const canSwitch = linkedProfiles.length > 1;
     activeControls.hidden = !linked;
-    select.hidden = selectLabel.hidden = !canSwitch;
-    pilotName.hidden = !linked || canSwitch;
+    select.hidden = !canSwitch;
     pilotName.textContent = linked?.name ?? '';
+    pilotName.setAttribute('aria-hidden', String(canSwitch));
     select.replaceChildren(...(canSwitch ? linkedProfiles.map(profile =>
       new Option(profile.name, `eve-${profile.id}`)) : []));
     select.value = activeProfileId;
@@ -191,26 +212,28 @@ function startCharacterProfiles() {
     updatePermissions.hidden = !linked || Boolean(linked.canReadImplants && linked.canReadFittings && linked.canWriteFittings);
     remove.hidden = !linked;
     if (!linked) {
-      summary.replaceChildren();
+      portrait.removeAttribute('src');
+      cloneBadge.replaceChildren();
+      organizations.replaceChildren();
+      attributes.replaceChildren();
+      synced.textContent = '';
       return;
     }
 
+    const [corporation, alliance, security] = publicDetails(linked);
     const stats = [
-      ...publicDetails(linked),
+      security,
       ['Skill points', numberFormat.format(linked.totalSkillPoints)],
       ['Unallocated SP', numberFormat.format(linked.unallocatedSkillPoints)],
       ...Object.entries(linked.attributes).map(([name, value]) =>
         [name[0].toUpperCase() + name.slice(1), value])
     ];
-    const profilePortrait = characterPortraitUrl(linked.id) ?? emptyCharacterPortrait;
-    summary.innerHTML = `<div class="profile-summary-content">
-      <div class="profile-summary-pilot">
-        <img src="${profilePortrait}" width="64" height="64" alt="" referrerpolicy="no-referrer">
-        ${renderCloneBadge(linked)}
-      </div>
-      ${profileDetails(stats)}
-    </div>
-      <p class="subhead">Last synced ${escapeHtml(new Date(linked.updatedAt).toLocaleString())}</p>`;
+    portrait.src = characterPortraitUrl(linked.id, 128) ?? emptyCharacterPortrait;
+    cloneBadge.innerHTML = renderCloneBadge(linked);
+    organizations.innerHTML = profileDetailRows([corporation, alliance]);
+    fitProfileNames();
+    attributes.innerHTML = profileDetailRows(stats);
+    synced.textContent = 'Last synced ' + new Date(linked.updatedAt).toLocaleString();
   }
   for (const container of [quickOptions, summary]) {
     container.addEventListener('error', ({ target }) => {
@@ -222,8 +245,7 @@ function startCharacterProfiles() {
 
   function setPending(value, signingIn = false) {
     pending = value;
-    for (const control of [select, refresh, remove, connect, updatePermissions, lookupButton,
-      lookupForm.querySelector('button')]) {
+    for (const control of [select, refresh, remove, connect, updatePermissions]) {
       control.disabled = value;
     }
     cancel.hidden = !signingIn;
@@ -231,10 +253,9 @@ function startCharacterProfiles() {
     if (signingIn && dialog.open) cancel.focus();
   }
 
-  async function request(operation, message, expectedPilotId, requestStatus = operation === 'lookup' ? lookupStatus : status) {
+  async function request(operation, message, expectedPilotId, requestStatus = status) {
     if (pending) return;
-    const importingFits = operation === 'connect' && fittingSignIn === true;
-    const savingFit = operation === 'connect' && fittingSignIn === 'write';
+    const authorizing = operation === 'connect' && signInPurpose;
     setPending(true, operation === 'connect');
     requestStatus.textContent = message;
     try {
@@ -242,11 +263,12 @@ function startCharacterProfiles() {
         load: () => characterBridge.load(),
         connect: () => characterBridge.connect({
           clientId,
-          expectedPilotId: savingFit ? fittingWritePilotId : expectedPilotId
+          expectedPilotId: authorizationPilotId ?? expectedPilotId,
+          requestWaypoints: signInPurpose === 'route',
+          requestLocation: signInPurpose === 'location'
         }),
         refresh: () => characterBridge.refresh(activeProfileId.slice(4)),
-        disconnect: () => characterBridge.disconnect(activeProfileId.slice(4)),
-        lookup: () => characterBridge.lookup(byId('eve-pilot-name').value)
+        disconnect: () => characterBridge.disconnect(activeProfileId.slice(4))
       })[operation]();
       if (result.error) {
         requestStatus.textContent = result.error;
@@ -254,16 +276,12 @@ function startCharacterProfiles() {
         return;
       }
       const { data } = result;
-      if (operation === 'lookup') {
-        byId('public-character-profile').innerHTML = `<h3>${escapeHtml(data.name)}</h3>${profileDetails(publicDetails(data))}`;
-      } else {
-        linkedProfiles = data.profiles;
-        clientId = data.clientId;
-        applyCharacterProfile(data.connectedId ? `eve-${data.connectedId}` : activeProfileId);
-        renderProfiles();
-      }
-      requestStatus.textContent = { connect: 'Character connected.', refresh: 'Character refreshed.', disconnect: 'Character disconnected.' }[operation] ?? '';
-      if ((importingFits || savingFit) && dialog.open) dialog.close();
+      linkedProfiles = data.profiles;
+      clientId = data.clientId;
+      applyCharacterProfile(data.connectedId ? `eve-${data.connectedId}` : activeProfileId);
+      renderProfiles();
+      requestStatus.textContent = { connect: 'Character connected.', disconnect: 'Character disconnected.' }[operation] ?? '';
+      if (authorizing && dialog.open) dialog.close();
       return true;
     } catch {
       requestStatus.textContent = 'Could not complete the profile request. Try again.';
@@ -300,14 +318,14 @@ function startCharacterProfiles() {
 
   function focusProfileControl() {
     if (pending) return;
-    const target = fittingSignIn && characterBridge ? connect :
+    const target = signInPurpose && characterBridge ? connect :
       !select.hidden ? select : !refresh.hidden ? refresh : characterBridge ? connect : null;
     target?.focus();
   }
 
-  function showProfiles(withFittings = false) {
+  function showProfiles(purpose) {
     if (dialog.open) return;
-    fittingSignIn = withFittings;
+    signInPurpose = purpose;
     renderSignIn();
     dialog.showModal();
     focusProfileControl();
@@ -330,21 +348,24 @@ function startCharacterProfiles() {
         const pilot = activeLinkedProfile();
         resolve(pilot?.canReadFittings ? pilot : null);
       }, { once: true });
-      showProfiles(true);
+      showProfiles('import');
     });
   };
-  authorizeEveFitWrite = id => {
+  function authorizePilotPermission(id, purpose, permission) {
     if (dialog.open || activeLinkedProfile()?.id !== id) return Promise.resolve(false);
-    fittingWritePilotId = id;
+    authorizationPilotId = id;
     return new Promise(resolve => {
       dialog.addEventListener('close', () => {
         const pilot = activeLinkedProfile();
-        fittingWritePilotId = undefined;
-        resolve(pilot?.id === id && Boolean(pilot.canWriteFittings));
+        authorizationPilotId = undefined;
+        resolve(Boolean(pilot?.[permission]) && (id === undefined || pilot.id === id));
       }, { once: true });
-      showProfiles('write');
+      showProfiles(purpose);
     });
-  };
+  }
+  authorizeEveFitWrite = id => authorizePilotPermission(id, 'write', 'canWriteFittings');
+  authorizeEveLocation = id => authorizePilotPermission(id, 'location', 'canReadLocation');
+  authorizeEveWaypoints = id => authorizePilotPermission(id, 'route', 'canWriteWaypoints');
   function switchPilot(id) {
     status.textContent = '';
     applyCharacterProfile(id);
@@ -401,15 +422,8 @@ function startCharacterProfiles() {
   });
   window.addEventListener('online', refreshIfStale);
   window.addEventListener('focus', discoverLinkedProfiles);
-  lookupButton.addEventListener('click', () => lookupDialog.showModal());
-  lookupForm.addEventListener('submit', event => {
-    event.preventDefault();
-    byId('public-character-profile').replaceChildren();
-    void request('lookup', 'Looking up character…');
-  });
 
   byId('linked-character-controls').hidden = !characterBridge;
-  lookupButton.hidden = !characterBridge;
   byId('character-desktop-note').hidden = Boolean(characterBridge);
   if (characterBridge) {
     // Keep the saved selection until the desktop process returns its cached characters.
