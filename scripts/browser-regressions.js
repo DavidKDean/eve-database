@@ -194,6 +194,11 @@ async function exerciseBrowser(origin, entry, profile, calls, missingResources) 
     }
     await send('Page.enable');
     await send('Runtime.enable');
+    // Hosted Windows profiles can disable motion. Test both settings explicitly.
+    const setMotion = value => send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-reduced-motion', value }]
+    });
+    await setMotion('no-preference');
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
       if (location.origin !== ${JSON.stringify(origin)} || window !== window.top) return;
       performance.setResourceTimingBufferSize(4000);
@@ -1175,7 +1180,7 @@ async function exerciseBrowser(origin, entry, profile, calls, missingResources) 
       await evaluate("document.querySelector('.combat-map canvas').getContext('2d').panPositions = []");
       await jumpTo(30002187, 'Amarr');
       const frames = await evaluate("document.querySelector('.combat-map canvas').getContext('2d').panPositions");
-      assert.ok(new Set(frames.map(point => JSON.stringify(point))).size > 1, label + ' renders intermediate positions');
+      assert.ok(new Set(frames.map(point => JSON.stringify(point))).size > 1, label + ' renders intermediate positions, sampled frames: ' + frames.length);
       assert.deepEqual(await compassState(), headingBefore, label + ' preserves rotation and tilt');
       assert.ok(await evaluate("document.querySelector('[data-combat-leave-region]').hidden"));
       await jumpTo(30000142, 'Jita');
@@ -1190,12 +1195,12 @@ async function exerciseBrowser(origin, entry, profile, calls, missingResources) 
     await click('[data-combat-action="region"]');
     await visible('[data-combat-leave-region]');
     await checkCameraAfterJump('Following out of the region');
-    await send('Emulation.setEmulatedMedia', { features: [{name: 'prefers-reduced-motion', value: 'reduce'}] });
+    await setMotion('reduce');
     await evaluate("document.querySelector('.combat-map canvas').getContext('2d').panPositions = []");
     await jumpTo(30002187, 'Amarr');
     assert.equal(await evaluate("document.querySelector('.combat-map canvas').getContext('2d').panPositions.length"), 0,
       'Reduced motion skips animated movement');
-    await send('Emulation.setEmulatedMedia', { features: [] });
+    await setMotion('no-preference');
     // Interrupt a jump while frames are still being drawn. The animation must
     // not pull the map back to its target after the user takes over.
     assert.ok(await evaluate(`(async () => {
