@@ -65,18 +65,18 @@ async function openDevTools(url) {
       exceptions.push(detail.exception?.description ?? detail.text);
     }
   });
-  const send = (method, params) => new Promise((resolve, reject) => {
+  const send = (method, params, timeout = 25_000) => new Promise((resolve, reject) => {
     const id = ++count;
     const timer = setTimeout(() => {
       calls.delete(id);
       const request = method === 'Runtime.evaluate' ? ' (' + params.expression.trim().slice(0, 120) + ')' : '';
       reject(new Error(`Browser did not answer ${method}${request}`));
-    }, 25_000);
+    }, timeout);
     calls.set(id, { resolve, reject, timer });
     socket.send(JSON.stringify({ id, method, params }));
   });
-  const evaluate = async expression => {
-    const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  const evaluate = async (expression, timeout) => {
+    const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, timeout);
     if (result.exceptionDetails) {
       throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
     }
@@ -103,6 +103,7 @@ function combatFixture(directory) {
 
 async function exerciseBrowser(origin, entry, profile, calls, missingResources) {
   const child = spawn(chrome, [
+    '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
     '--headless=new', '--no-first-run', '--disable-background-networking', '--enable-unsafe-swiftshader',
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--remote-debugging-port=0',
     '--window-size=1280,900', `--user-data-dir=${profile}`, 'about:blank'
@@ -187,7 +188,9 @@ async function exerciseBrowser(origin, entry, profile, calls, missingResources) 
       // A reset can finish centering and sizing the hull after the first frame.
       assert.deepEqual(restored.slice(0, 2), initial.slice(0, 2), selector + ' Home restores rotation');
       assert.notDeepEqual(restored.slice(2, 5), panned.slice(2, 5), selector + ' Home clears pan');
-      await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))`);
+      // Software WebGL can block the compositor while the first post-reset frame is drawn.
+      await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))`, 70_000);
+      console.log(`Passed ${entry} - rotation, pan, zoom and reset for ${selector}`);
     }
     await send('Page.enable');
     await send('Runtime.enable');
@@ -415,6 +418,7 @@ async function exerciseBrowser(origin, entry, profile, calls, missingResources) 
         layout.tickerBottom <= layout.footerTop && layout.footerBottom <= height,
       `Home layout at ${width} x ${height}: ${JSON.stringify(layout)}`);
     }
+    console.log(`Passed ${entry} - Home viewport checks`);
     await send('Emulation.clearDeviceMetricsOverride');
     await click(recentCard);
     await visible('.combat-killmail[open]');
