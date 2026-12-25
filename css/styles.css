@@ -2980,6 +2980,10 @@ summary.mastery-certificate-heading::-webkit-details-marker{display:none}
   .home-kill-ticker .home-kill-track{margin-top:4px}
   .home-kill-ticker .home-kill-track ul{padding-block:3px}
 }
+/* Leave room for platform font differences on short Home windows. */
+@media(max-height:570px){
+  .app-shell:has(#database-hub[data-view="home"]:not([hidden])) .app-footer{padding-block:8px}
+}
 .home-kill-header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .home-kill-header h2{margin:0;color:var(--gold-soft);font-size:var(--type-title)}
 .home-kill-header p{margin:0 auto 0 0;color:var(--muted)}

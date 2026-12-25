@@ -369,6 +369,7 @@ async function exerciseBrowser(origin, entry, profile, calls, missingResources) 
     await visible('.combat-killmail[open]');
     const frameSelector = '.combat-killmail[open] iframe:not([inert])';
     await waitForHull(frameSelector, 'killmail hull');
+    console.log(`Passed ${entry} - killmail hull rendered offline`);
     await checkNavigation(frameSelector);
     await evaluate(`(() => {
       const child = document.querySelector(${JSON.stringify(frameSelector)}).contentWindow;
@@ -389,7 +390,7 @@ async function exerciseBrowser(origin, entry, profile, calls, missingResources) 
     assert.equal(await evaluate(`document.querySelector('${recentCard} strong').textContent`), mailTitle);
     for (const [width, height] of [[1536, 841], [768, 650], [1280, 600], [768, 540], [412, 850]]) {
       await send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false});
-      assert.ok(await evaluate(`(() => {
+      const layout = await evaluate(`(() => {
         const root = document.documentElement;
         const last = document.querySelector('.last-viewed-card').getBoundingClientRect();
         const ticker = document.querySelector('.home-kill-ticker').getBoundingClientRect();
@@ -401,9 +402,18 @@ async function exerciseBrowser(origin, entry, profile, calls, missingResources) 
             Math.abs(parseFloat(art.width) - card.clientWidth) <= 1 &&
             Math.abs(parseFloat(art.height) - card.clientHeight) <= 1;
         });
-        return banners.length === 12 && artworkFits && root.scrollHeight <= innerHeight && root.scrollWidth <= root.clientWidth &&
-          last.height > 0 && Math.abs(last.height - ticker.height) < 1 && last.bottom <= ticker.top && ticker.bottom <= footer.top && footer.bottom <= innerHeight;
-      })()`), `Home banners and equal-height summary cards fit above the footer at ${width} × ${height}`);
+        return {
+          banners: banners.length, artworkFits, height: root.scrollHeight, width: root.scrollWidth,
+          availableWidth: root.clientWidth, lastHeight: last.height, tickerHeight: ticker.height,
+          lastBottom: last.bottom, tickerTop: ticker.top, tickerBottom: ticker.bottom,
+          footerTop: footer.top, footerBottom: footer.bottom
+        };
+      })()`);
+      assert.ok(layout.banners === 12 && layout.artworkFits && layout.height <= height &&
+        layout.width <= layout.availableWidth && layout.lastHeight > 0 &&
+        Math.abs(layout.lastHeight - layout.tickerHeight) < 1 && layout.lastBottom <= layout.tickerTop &&
+        layout.tickerBottom <= layout.footerTop && layout.footerBottom <= height,
+      `Home layout at ${width} x ${height}: ${JSON.stringify(layout)}`);
     }
     await send('Emulation.clearDeviceMetricsOverride');
     await click(recentCard);
