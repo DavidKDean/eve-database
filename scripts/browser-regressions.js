@@ -65,18 +65,19 @@ async function openDevTools(url) {
       exceptions.push(detail.exception?.description ?? detail.text);
     }
   });
-  const send = (method, params, timeout = 25_000) => new Promise((resolve, reject) => {
+  // A synchronous WebGL draw on a CPU runner also blocks unrelated DevTools calls.
+  const send = (method, params) => new Promise((resolve, reject) => {
     const id = ++count;
     const timer = setTimeout(() => {
       calls.delete(id);
       const request = method === 'Runtime.evaluate' ? ' (' + params.expression.trim().slice(0, 120) + ')' : '';
       reject(new Error(`Browser did not answer ${method}${request}`));
-    }, timeout);
+    }, 70_000);
     calls.set(id, { resolve, reject, timer });
     socket.send(JSON.stringify({ id, method, params }));
   });
-  const evaluate = async (expression, timeout) => {
-    const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, timeout);
+  const evaluate = async expression => {
+    const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
     if (result.exceptionDetails) {
       throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
     }
@@ -103,6 +104,8 @@ function combatFixture(directory) {
 
 async function exerciseBrowser(origin, entry, profile, calls, missingResources) {
   const child = spawn(chrome, [
+    // Use the same WebGL backend on virtual Windows hosts as on headless development machines.
+    '--use-angle=swiftshader',
     '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
     '--headless=new', '--no-first-run', '--disable-background-networking', '--enable-unsafe-swiftshader',
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--remote-debugging-port=0',
@@ -188,8 +191,7 @@ async function exerciseBrowser(origin, entry, profile, calls, missingResources) 
       // A reset can finish centering and sizing the hull after the first frame.
       assert.deepEqual(restored.slice(0, 2), initial.slice(0, 2), selector + ' Home restores rotation');
       assert.notDeepEqual(restored.slice(2, 5), panned.slice(2, 5), selector + ' Home clears pan');
-      // Software WebGL can block the compositor while the first post-reset frame is drawn.
-      await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))`, 70_000);
+      await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))`);
       console.log(`Passed ${entry} - rotation, pan, zoom and reset for ${selector}`);
     }
     await send('Page.enable');
