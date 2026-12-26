@@ -228,18 +228,29 @@ async function exerciseBrowser(origin, entry, sandbox, calls, missingResources) 
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value)
       }).then(response => response.json());
       window.routeRequests = [];
+      // A slow runner can trigger the 15-minute profile refresh during a pilot switch.
+      // Keep simulated grants across loads and refreshes, scoped to this browser page.
+      const authorizedPilots = new Set();
+      const loadPilots = async (action, id) => {
+        const result = await api(action, id);
+        for (const pilot of result.data?.profiles ?? []) {
+          if (authorizedPilots.has(pilot.id)) {
+            pilot.canReadLocation = true;
+            pilot.canWriteWaypoints = true;
+          }
+        }
+        return result;
+      };
       window.eveCharacters = {
-        load: () => api('load'), refresh: id => api('refresh', id),
-        connect: options => api('load').then(result => {
+        load: () => loadPilots('load'), refresh: id => loadPilots('refresh', id),
+        connect: async options => {
           if (options.expectedPilotId == null) {
             return { error: 'Sign-in canceled' };
           }
-          const pilot = result.data.profiles.find(item => item.id === options.expectedPilotId);
-          if (!pilot) return { error: 'Unexpected sign-in' };
-          pilot.canReadLocation = true;
-          pilot.canWriteWaypoints = true;
-          return { data: { ...result.data, connectedId: pilot.id } };
-        }),
+          authorizedPilots.add(options.expectedPilotId);
+          const result = await loadPilots('load');
+          return { data: { ...result.data, connectedId: options.expectedPilotId } };
+        },
         pilotLocation: async id => {
           window.locationPilotId = id;
           return { data: window.testLocation || { systemId: 30000142, stationName: 'Jita IV - Moon 4 - Caldari Navy Assembly Plant' } };
