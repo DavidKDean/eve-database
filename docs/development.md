@@ -4,9 +4,11 @@
 
 ## Browser release checks
 
-After `npm ci`, run `node scripts/browser-models.js` and then `npm run test:browser -- --isolated-models` to reproduce the Windows release checks in Chrome. The first command downloads about 454 MiB into `.build/browser-models` on an empty cache. It verifies the pinned index and each file's SHA-256 and reuses verified files on later runs. The browser suite checks the cache offline and excludes the workspace resource library and EVE client.
+After `npm ci`, run `node scripts/browser-models.js` and then `npm run test:browser -- --isolated-models` to reproduce the Windows release checks in Chrome. The first command downloads about 461 MiB into `.build/browser-models` on an empty cache. It verifies the pinned index and each file's SHA-256 and reuses verified files on later runs. The browser suite checks the cache offline and excludes the workspace resource library and EVE client.
 
-If a new preview requests a missing file, look up the reported key in `assets/ships/ship_preview/resources.json`, add its resource name to `scripts/browser-models.txt`, and run both commands again. Include dependencies requested during short-lived views, such as moons loaded while navigating between planets.
+Run one graphics-heavy Chrome suite at a time. On software WebGL, competing draws can cause Chrome to skip intermediate frames during short camera animations.
+
+If a new preview requests a missing file, look up the reported key in `assets/ships/ship_preview/resources.json`, add its resource name to `scripts/browser-models.txt`, and run both commands again. Keep the preview open through the effects pass and exercise the camera. A hull can render before its effects request additional meshes and textures. Include dependencies requested during short-lived views, such as moons loaded while navigating between planets.
 
 ## Start the app
 
@@ -49,9 +51,12 @@ After restarting your computer, run `npm run browser` again before using a saved
 | `assets/` | Images, fonts, and offline ship previews |
 | `scripts/data/` | Static data updates and their shared helpers |
 | `scripts/artwork/` | 3D preview preparation and SKIN icon extraction |
-| `_sources/client-artwork/` | Extracted EVE client artwork |
-| `_sources/ship-references/` | Saved ship reference artwork |
-| `_sources/archived-artwork/`, `_sources/archived-icons/` | Archived artwork and icons |
+| `assets/originals/client-artwork/` | Extracted EVE client artwork |
+| `assets/originals/ship-references/` | Saved ship reference artwork |
+| `assets/originals/archived-artwork/`, `assets/originals/archived-icons/` | Archived artwork and icons |
+| `data/solar-sde/` | Local CCP JSONL inputs for `node scripts/data/update-solar-systems.js data/solar-sde` |
+| `scripts/local/` | Local capture and diagnostic scripts |
+| `docs/reports/` | Local test reports, measurements, and screenshots |
 | `dist/` | Generated Windows builds and installers |
 | `node_modules/` | Dependencies installed by npm |
 

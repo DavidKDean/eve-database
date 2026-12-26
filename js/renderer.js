@@ -1620,11 +1620,18 @@ function renderPage(ship, openedAt) {
   const priceStat = `<div class="quick-stat" data-ship-market-price="${escapeHtml(ship.id)}" data-price-label="Price">${renderShipPrice(price, 'Price')}</div>`;
   const fitButton = fittingHulls.has(ship.name.toLowerCase())
     ? '<button class="quiet-button" type="button" data-fit-this-ship>Fit Ship</button>' : '';
+  const shipHeading = `
+    <div class="article-heading ship-page-heading">
+      ${breadcrumb}
+      <div class="ship-title-block">
+        ${factionIcon(ship.faction)}
+        <div class="ship-title-row"><h2>${escapeHtml(ship.name)}</h2>${fitButton}</div>
+      </div>
+    </div>`;
   if (ship.isPlaceholder) {
     document.getElementById('ship-page').innerHTML = `
-      <div class="article-heading"><div>${breadcrumb}<div class="ship-title-block">${factionIcon(ship.faction)}<div class="ship-title-copy"><h2>${escapeHtml(ship.name)}</h2></div></div></div></div>
+      ${shipHeading}
       <div class="placeholder-card"><p>This ship is referenced here; its page will be added when we gather its details.</p></div>
-      ${fitButton}
       ${price ? `<div class="quick-stats">${priceStat}</div>` : ''}`;
     return;
   }
@@ -1688,11 +1695,7 @@ function renderPage(ship, openedAt) {
       ${tabs.map(([key, label], index) => `<button type="button" role="tab" id="ship-tab-${key}" aria-controls="ship-${key}" aria-selected="${index === 0}" tabindex="${index === 0 ? 0 : -1}" data-ship-tab="${key}">${label}</button>`).join('')}
     </div>
     <div class="ship-page-panel" id="ship-overview" role="tabpanel" aria-labelledby="ship-tab-overview" tabindex="0">
-    <div class="article-heading ship-page-heading"><div class="ship-heading-details">
-      ${breadcrumb}
-      <div class="ship-title-block">${factionIcon(ship.faction)}<div class="ship-title-copy"><div class="ship-title-row"><h2>${escapeHtml(ship.name)}</h2>${fitButton}</div></div></div>
-    </div>
-    </div>
+    ${shipHeading}
     ${page?.statusNote ? `<div class="ship-status-note">${escapeHtml(page.statusNote)}</div>` : ''}
     <div class="ship-overview ship-overview-model">
       <div class="ship-art"><span class="ship-model-status" role="status">${modelContent}</span>

@@ -2,9 +2,15 @@
 /.build/
 /node_modules/
 /_sources/
+/assets/originals/
+/data/solar-sde/
+/docs/reports/
+/scripts/local/
+/build/release-work/
 /assets/~og_sources/
 /assets/banners/originals/
 /assets/ships/ship_preview/resources/
+/assets/model-packs/
 /.codex/
 .env
 .env.*

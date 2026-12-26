@@ -1,10 +1,9 @@
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { existsSync } = require('node:fs');
-const { mkdir, mkdtemp, readFile, realpath, rm, writeFile } = require('node:fs/promises');
-const os = require('node:os');
+const { mkdir, readFile, writeFile } = require('node:fs/promises');
 const path = require('node:path');
-const { openDevTools, waitFor } = require('./browser-regressions');
+const { openDevTools, waitFor, createBrowserWorkspace } = require('./browser-regressions');
 const { startBrowserHost } = require('../js/browser-host');
 const { createShipPreviewHost } = require('../js/ship-preview-host');
 const configurations = require('../assets/ships/ship_preview/ships.json');
@@ -26,7 +25,8 @@ for (const [id, entry] of Object.entries(configurations)) {
 
 async function main() {
   const browser = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-  const temporary = await mkdtemp(path.join(os.tmpdir(), 'eve-object-snapshots-'));
+  const sandbox = await createBrowserWorkspace('eve-object-snapshots-');
+  const temporary = sandbox.directory;
   const profile = path.join(temporary, 'chrome');
   const preview = createShipPreviewHost(workspace, path.join(temporary, 'resources'), fetch);
   const host = await startBrowserHost(workspace, undefined, preview, undefined, undefined, undefined, undefined, { port: 0 });
@@ -34,7 +34,7 @@ async function main() {
   const child = spawn(browser, ['--headless=new', '--enable-unsafe-swiftshader', '--disable-background-networking',
     '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows',
     '--remote-debugging-port=0', '--window-size=640,560', `--user-data-dir=${profile}`, 'about:blank'],
-  { stdio: 'ignore', windowsHide: true });
+  { env: sandbox.env, stdio: 'ignore', windowsHide: true });
   const exited = once(child, 'exit');
   const manifest = {};
   const failed = [];
@@ -93,11 +93,7 @@ async function main() {
     await exited.catch(() => {});
     host.closeAllConnections();
     await new Promise(resolve => host.close(resolve));
-    const resolved = await realpath(temporary);
-    const tempRoot = await realpath(os.tmpdir());
-    if (path.dirname(resolved) === tempRoot && path.basename(resolved).startsWith('eve-object-snapshots-')) {
-      await rm(resolved, { recursive: true, force: true, maxRetries: 5 });
-    }
+    await sandbox.cleanup();
   }
 }
 

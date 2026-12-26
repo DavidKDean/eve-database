@@ -76,7 +76,8 @@ async function main() {
     }
   }
 
-  const output = path.join(root, 'dist', desktop ? 'desktop-model-packs' : 'preview-packs', version);
+  const output = desktop ? path.join(root, 'assets', 'model-packs', version)
+    : path.join(root, 'assets', 'model-packs', 'preview', version);
   if (!plan) {
     fs.mkdirSync(path.dirname(output), { recursive: true });
     fs.mkdirSync(output);

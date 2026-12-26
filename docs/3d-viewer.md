@@ -50,26 +50,26 @@ Under Settings, click **Install model pack** for a new installation or **Update 
 
 The complete v2 set supports the 3D catalogue without installing EVE Online. Allow about 12 GB of free space for a clean installation, including the archive being processed. Existing resources from earlier packs can use additional space until you move or uninstall them.
 
-For the installed desktop app, run `node scripts/artwork/pack-preview-assets.js <version> --desktop` to build resource archives in `dist/desktop-model-packs/<version>`. Use **Settings → Model pack folder** and extract every archive directly into that folder. The archives share a directory layout and may be extracted in any order. Existing packs can stay installed when the app updates. With no pack installed for an asset, the viewer checks the local EVE client and preview cache, then fetches the resource from CCP when connected. The app installer includes its viewer, prepared geometry and catalogues.
+For the installed desktop app, run `node scripts/artwork/pack-preview-assets.js <version> --desktop` to build resource archives in `assets/model-packs/<version>`. Use **Settings → Model pack folder** and extract every archive directly into that folder. The archives share a directory layout and may be extracted in any order. Existing packs can stay installed when the app updates. With no pack installed for an asset, the viewer checks the local EVE client and preview cache, then fetches the resource from CCP when connected. The app installer includes its viewer, prepared geometry and catalogues.
 
-Run `node scripts/artwork/pack-preview-assets.js <version> --plan` to list the archive parts, or omit `--plan` to write the archives and SHA-256 manifest to `dist/preview-packs/<version>`. Use a new version for each build. The packs contain the shared ship, Structure, and Celestial preview bundle. Run `node scripts/artwork/pack-preview-assets.js <version> --client C:/CCP/EVE/ResFiles` to include all remaining indexed resources from the installed client. The manifest records how many indexed resources remain outside the packs. For each archive, extract into its `extractInto` location relative to the application root.
+Run `node scripts/artwork/pack-preview-assets.js <version> --plan` to list the archive parts, or omit `--plan` to write the archives and SHA-256 manifest to `assets/model-packs/preview/<version>`. Use a new version for each build. The packs contain the shared ship, Structure, and Celestial preview bundle. Run `node scripts/artwork/pack-preview-assets.js <version> --client C:/CCP/EVE/ResFiles` to include all remaining indexed resources from the installed client. The manifest records how many indexed resources remain outside the packs. For each archive, extract into its `extractInto` location relative to the application root.
 
 ### Auditing offline coverage
 
 Run these from the repository root when adding models. Only the maintainer collecting new assets needs a shared cache. Use a fresh output directory each time. The browser logs successful resource requests, unknown names, applied SKINs and rendering failures. Discovery can use the local game files. A dash disables the game directory. The audit always blocks network downloads and uses a fresh cache.
 
 ```powershell
-node scripts/artwork/audit-model-resources.js .build/catalogue C:/CCP/EVE/ResFiles
-node scripts/artwork/audit-model-resources.js .build/solar C:/CCP/EVE/ResFiles --solar
-node scripts/artwork/audit-model-resources.js .build/fitting C:/CCP/EVE/ResFiles --fitting
-node scripts/artwork/bundle-model-resources.js C:/CCP/EVE .build/catalogue .build/solar .build/fitting
-node scripts/artwork/audit-model-resources.js .build/billboards C:/CCP/EVE/ResFiles --billboards .build/catalogue .build/solar
-node scripts/artwork/bundle-model-resources.js C:/CCP/EVE .build/billboards
+node scripts/artwork/audit-model-resources.js .build/model-audits/catalogue C:/CCP/EVE/ResFiles
+node scripts/artwork/audit-model-resources.js .build/model-audits/solar C:/CCP/EVE/ResFiles --solar
+node scripts/artwork/audit-model-resources.js .build/model-audits/fitting C:/CCP/EVE/ResFiles --fitting
+node scripts/artwork/bundle-model-resources.js C:/CCP/EVE .build/model-audits/catalogue .build/model-audits/solar .build/model-audits/fitting
+node scripts/artwork/audit-model-resources.js .build/model-audits/billboards C:/CCP/EVE/ResFiles --billboards .build/model-audits/catalogue .build/model-audits/solar
+node scripts/artwork/bundle-model-resources.js C:/CCP/EVE .build/model-audits/billboards
 ```
 
 Station and gate displays choose different artwork between loads. The billboard check reads the playlists in the recorded scenes and loads each choice through the preview engine. Rerun affected previews after adding files because a missing material can hide additional texture requests. Check any unknown names against the game index. Some optional shader and material probes have no client file. The viewer only looks up indexed resources remotely.
 
-Repeat the catalogue, solar, billboard and Fitting checks using `-` in place of the resource directory. Use `--hulls` to skip SKINs or `--objects` for just Structures and Celestials. Build the desktop archives without `--client`. Run `node scripts/artwork/verify-desktop-packs.js dist/desktop-model-packs/2 .build/catalogue .build/solar .build/fitting .build/billboards` to install the local archives into a new workspace test profile and verify the indexed requests. This uses the production installer and preview host with an empty cache, no bundled resource files, no game files and a blocked network. The manifest's missing count includes indexed resources the preview never requested.
+Repeat the catalogue, solar, billboard and Fitting checks using `-` in place of the resource directory. Use `--hulls` to skip SKINs or `--objects` for just Structures and Celestials. Build the desktop archives without `--client`. Run `node scripts/artwork/verify-desktop-packs.js assets/model-packs/2 .build/model-audits/catalogue .build/model-audits/solar .build/model-audits/fitting .build/model-audits/billboards` to install the local archives into a new workspace test profile and verify the indexed requests. This uses the production installer and preview host with an empty cache, no bundled resource files, no game files and a blocked network. The manifest's missing count includes indexed resources the preview never requested.
 
 GitHub Releases accepts individual assets under 2 GiB. GitHub Pages has a 1 GB published-site limit, so a Pages deployment of the web viewer would need a separate static origin for the full preview tree. The release archives are suitable for downloads and installation. Hosting the interactive viewer requires serving the extracted assets at the URLs the viewer requests. [GitHub Releases limits](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases) · [GitHub Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits)
 

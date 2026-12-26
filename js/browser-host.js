@@ -114,8 +114,9 @@ function startBrowserHost(directory, runCharacterAction, serveShipPreview, runLo
   async function sendFile(pathname, request, response) {
     const file = pathname === '/' ? 'index.html' : pathname.slice(1);
     const type = contentTypes[path.extname(file).toLowerCase()];
-    const dataFile = /^data\/.+\.js$/.test(file);
-    const assetFile = file.startsWith('assets/') && type && !type.startsWith('text/');
+    const dataFile = /^data\/.+\.js$/.test(file) && !/^data\/+solar-sde\//i.test(file);
+    const assetFile = file.startsWith('assets/') && !/^assets\/+(?:model-packs|originals)\//i.test(file) &&
+      type && !type.startsWith('text/');
     if ((!staticFiles.has(file) && !dataFile && !assetFile) || /(?:^|\/)\.{1,2}(?:\/|$)|[\\:]/.test(file)) {
       response.writeHead(404).end();
       return;

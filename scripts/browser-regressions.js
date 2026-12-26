@@ -2,8 +2,7 @@ const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { existsSync } = require('node:fs');
-const { mkdtemp, readFile, realpath, rm } = require('node:fs/promises');
-const os = require('node:os');
+const { mkdir, mkdtemp, readFile, realpath, rm } = require('node:fs/promises');
 const path = require('node:path');
 const { setTimeout: pause } = require('node:timers/promises');
 const { bundleStartupData } = require('./bundle-startup-data');
@@ -102,7 +101,28 @@ function combatFixture(directory) {
   }, () => now);
 }
 
-async function exerciseBrowser(origin, entry, profile, calls, missingResources) {
+// Chrome writes importer scratch directories outside --user-data-dir. Keep them
+// in the same disposable workspace, even when the caller sets TEMP to the repo.
+async function createBrowserWorkspace(prefix) {
+  const build = path.join(workspace, '.build');
+  await mkdir(build, { recursive: true });
+  const parent = await realpath(build);
+  const directory = await mkdtemp(path.join(parent, prefix));
+  return {
+    directory,
+    env: { ...process.env, TEMP: directory, TMP: directory, TMPDIR: directory },
+    async cleanup() {
+      const resolved = await realpath(directory);
+      if (resolved !== directory || path.dirname(resolved) !== parent) {
+        throw new Error('Unexpected browser test directory');
+      }
+      await rm(resolved, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });
+    }
+  };
+}
+
+async function exerciseBrowser(origin, entry, sandbox, calls, missingResources) {
+  const profile = path.join(sandbox.directory, entry === '/index.html' ? 'source-chrome' : 'bundled-chrome');
   const child = spawn(chrome, [
     // Use the same WebGL backend on virtual Windows hosts as on headless development machines.
     '--use-angle=swiftshader',
@@ -110,7 +130,7 @@ async function exerciseBrowser(origin, entry, profile, calls, missingResources) 
     '--headless=new', '--no-first-run', '--disable-background-networking', '--enable-unsafe-swiftshader',
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--remote-debugging-port=0',
     '--window-size=1280,900', `--user-data-dir=${profile}`, 'about:blank'
-  ], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+  ], { env: sandbox.env, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
   const exited = once(child, 'exit');
   let startupLog = '';
   const captureStartup = chunk => { startupLog = (startupLog + chunk).slice(-4096); };
@@ -538,13 +558,23 @@ async function exerciseBrowser(origin, entry, profile, calls, missingResources) 
     assert.equal(await evaluate("performance.getEntriesByType('resource').some(entry=>new URL(entry.name).pathname.startsWith('/js/ships-directory'))"), false);
     await evaluate("showCatalog()");
     await visible('#ship-list [data-open]');
-    await evaluate(`(() => {
-      const search=document.getElementById('search');
-      search.value='punisher'; search.dispatchEvent(new Event('input'));
-    })()`);
-    await click('#ship-list [data-open="punisher"]');
     const shipFrame = '#ship-page iframe:not([inert])';
-    await waitForHull(shipFrame, 'Ship View hull');
+    const openShip = async hull => {
+      await evaluate(`(() => {
+        const search = document.getElementById('search');
+        search.value = ${JSON.stringify(hull)};
+        search.dispatchEvent(new Event('input'));
+      })()`);
+      await click(`#ship-list [data-open="${hull}"]`);
+      await waitForHull(shipFrame, 'Ship View ' + hull);
+    };
+    await openShip('magnate');
+    // The Magnate loads its glow and vent effects after the first hull draw.
+    await ready(`document.querySelector('${shipFrame}').contentWindow.performance.getEntriesByName('ship-preview-effects-start').length`, 'Magnate effects');
+    await checkNavigation(shipFrame);
+    await click('#back-button');
+    await visible('#ship-list [data-open]');
+    await openShip('punisher');
     const visualsClosed = "document.querySelector('#ship-visuals').inert && document.querySelector('#ship-visual-toggle').getBoundingClientRect().right >= document.querySelector('#ship-overview .ship-art').getBoundingClientRect().right - 2";
     await ready(visualsClosed, 'SKINs and Variations start closed');
     await click('#ship-visual-toggle');
@@ -1506,8 +1536,8 @@ async function main() {
     ? await require('./browser-models').prepareModels() : undefined;
   assert.equal(require('../data/station-names.json')[60003760], 'Jita IV - Moon 4 - Caldari Navy Assembly Plant');
   bundleStartupData();
-  const parent = await realpath(os.tmpdir());
-  const directory = await mkdtemp(path.join(parent, 'eve-browser-regression-'));
+  const sandbox = await createBrowserWorkspace('eve-browser-regression-');
+  const { directory } = sandbox;
   let server;
   try {
     const pilot = id => ({
@@ -1551,23 +1581,19 @@ async function main() {
     assert.deepEqual(limited.kills, full.kills.slice(0, 15));
     console.log(`Ticker fixture payload ${Buffer.byteLength(JSON.stringify(full))} → ${Buffer.byteLength(JSON.stringify(limited))} bytes`);
     const origin = `http://127.0.0.1:${server.address().port}`;
-    await exerciseBrowser(origin, '/index.html', path.join(directory, 'source-chrome'), calls, missingResources);
-    await exerciseBrowser(origin, '/index.bundled.html', path.join(directory, 'bundled-chrome'), calls, missingResources);
+    await exerciseBrowser(origin, '/index.html', sandbox, calls, missingResources);
+    await exerciseBrowser(origin, '/index.bundled.html', sandbox, calls, missingResources);
     assert.deepEqual([...missingResources], [], 'Preview fixtures must load offline');
   } finally {
     if (server) {
       server.closeAllConnections();
       await new Promise(resolve => server.close(resolve));
     }
-    const resolved = await realpath(directory);
-    if (path.dirname(resolved) !== parent || !path.basename(resolved).startsWith('eve-browser-regression-')) {
-      throw new Error('Unexpected browser regression directory');
-    }
-    await rm(resolved, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });
+    await sandbox.cleanup();
   }
 }
 
-module.exports = { openDevTools, waitFor };
+module.exports = { openDevTools, waitFor, createBrowserWorkspace };
 
 if (require.main === module) {
   main().catch(error => {

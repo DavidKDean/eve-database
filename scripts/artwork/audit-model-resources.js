@@ -263,7 +263,11 @@ async function main() {
   const browser = spawn(chrome, ['--headless=new', '--no-first-run', '--no-default-browser-check',
     '--disable-background-networking', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
     '--enable-unsafe-swiftshader', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
-    '--user-data-dir=' + work, 'http://127.0.0.1:' + server.address().port], { windowsHide: true, stdio: 'ignore' });
+    '--user-data-dir=' + work, 'http://127.0.0.1:' + server.address().port], {
+    env: { ...process.env, TEMP: work, TMP: work, TMPDIR: work },
+    windowsHide: true, stdio: 'ignore'
+  });
+  const closed = once(browser, 'close');
   try {
     await Promise.race([done.promise, once(browser, 'exit').then(() => { throw Error('Audit browser exited early'); })]);
     // The engine also probes names that don't exist in the game index.
@@ -276,6 +280,10 @@ async function main() {
     browser.kill();
     server.closeAllConnections();
     server.close();
+    await closed;
+    // Only the per-run Chrome profile and downloaded cache are disposable.
+    // The request list and results live alongside the profile.
+    await fs.promises.rm(work, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });
   }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

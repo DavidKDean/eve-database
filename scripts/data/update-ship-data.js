@@ -105,7 +105,7 @@ const localCharacteristicNames = {
   explorer: 'exploration', extra_large: 'xlarge', warp_prevention: 'warp_scrambling'
 };
 const project = path.join(__dirname, '../..');
-const artworkArchive = path.join(project, '_sources/archived-artwork/remaining-raster-before-webp');
+const artworkArchive = path.join(project, 'assets/originals/archived-artwork/remaining-raster-before-webp');
 
 function bundledCharacteristic(file) {
   const webp = file.replace(/\.png$/, '.webp');

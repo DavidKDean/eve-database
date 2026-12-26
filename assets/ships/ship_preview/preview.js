@@ -1049,8 +1049,7 @@ function createPreviewFraming({ canvas, space, ship: initialShip, fitting, circu
     context.drawImage(canvas, 0, 0, snapshot.width, snapshot.height);
     return readShipMaskBounds(snapshot, context, frameStarDisc ? 0.72 : frameLavaDisc ? 0.24 : 0);
   };
-  // Ship View reserves space for the two overlays while the sky fills the whole canvas.
-  let centerX = 0.5;
+  // The side panels affect hull size only. Keep the hull centered on the canvas.
   let availableWidth = 1;
   const silhouetteFraming = ({ width, height, left, right, top, bottom, radialReach }) => ({
     widthFill: (right - left + 1) / width,
@@ -1115,17 +1114,17 @@ function createPreviewFraming({ canvas, space, ship: initialShip, fitting, circu
       }
       const needsScaleAdjustment = Math.abs(scale - 1) > scaleTolerance || reach > MAX_HULL_REACH + 0.02;
       const canImproveCenter = scale * fill < 0.77 && reach > fill + 0.10 && request.centeringPasses < 2;
-      const horizontalError = centerX - (bounds.left + bounds.right + 1) / (2 * bounds.width);
-      const alignToPanels = availableWidth < 1 && !needsScaleAdjustment &&
-        Math.abs(horizontalError) > 0.006 && request.centeringPasses < 3;
-      const shouldCenter = alignToPanels || (canImproveCenter && (needsScaleAdjustment || objectPreview || (circular && !fitting)));
+      const horizontalError = 0.5 - (bounds.left + bounds.right + 1) / (2 * bounds.width);
+      const verticalError = 0.5 - (bounds.top + bounds.bottom + 1) / (2 * bounds.height);
+      const centerInViewer = availableWidth < 1 && !needsScaleAdjustment &&
+        Math.max(Math.abs(horizontalError), Math.abs(verticalError)) > 0.006 && request.centeringPasses < 3;
+      const shouldCenter = centerInViewer || (canImproveCenter && (needsScaleAdjustment || objectPreview || (circular && !fitting)));
       if (pass < 10 && (needsScaleAdjustment || shouldCenter)) {
         // Center a lopsided silhouette before zooming further, then measure the result.
         if (shouldCenter) {
           request.centeringPasses++;
-          const { height, top, bottom } = bounds;
-          const verticalError = (0.5 - (top + bottom + 1) / (2 * height)) * 0.6;
-          panByPixels(horizontalError * canvas.clientWidth * (alignToPanels ? 0.9 : 0.6), verticalError * canvas.clientHeight);
+          const correction = centerInViewer ? 0.9 : 0.6;
+          panByPixels(horizontalError * canvas.clientWidth * correction, verticalError * canvas.clientHeight * correction);
         } else {
           const slope = Math.tan(camera.fov * Math.PI / 360);
           camera.fov = Math.atan(slope / (reach >= 0.99 ? Math.min(scale, 0.88) : scale)) * 360 / Math.PI;
@@ -1147,7 +1146,7 @@ function createPreviewFraming({ canvas, space, ship: initialShip, fitting, circu
         defaultPose = cameraPose();
       }
       if (previewParams.has('audit')) {
-        performance.mark('ship-preview-framing-fill', { detail: { fill, reach } });
+        performance.mark('ship-preview-framing-fill', { detail: { fill, reach, horizontalError, verticalError } });
       }
     } catch (error) {
       console.warn('Ship silhouette could not be measured', error);
@@ -1287,7 +1286,6 @@ function createPreviewFraming({ canvas, space, ship: initialShip, fitting, circu
       const { left, right } = event.data;
       const width = canvas.clientWidth;
       if (!width || !(left >= 0 && left < width && right >= 0 && right < width)) return;
-      centerX = 0.5 + (left - right) / (2 * width);
       // Leave a usable model even when the two columns nearly meet.
       availableWidth = Math.max(0.25, 1 - (left + right) / width);
       if (!viewAdjusted) framePageHull();

@@ -67,6 +67,8 @@ dx9/model/decal/generic/logo_upwell_01_f.dds
 dx9/model/decal/generic/logo_upwell_01_n.dds
 dx9/model/decal/generic/logo_upwell_01_r.dds
 dx9/model/decal/generic/logo_upwell_01_t.dds
+dx9/model/decal/glow_strip_18_g.dds
+dx9/model/decal/glow_strip_18_t.dds
 dx9/model/decal/glow_stripdetail_12_g.dds
 dx9/model/decal/glow_stripdetail_12_t.dds
 dx9/model/decal/marking_area_02_a.dds
@@ -210,6 +212,21 @@ dx9/model/ship/amarr/frigate/af3/effects/af3_t1_heatgrid_01a.dds
 dx9/model/ship/amarr/frigate/af3/effects/af3_t1_heatgrid_01a.gr2
 dx9/model/ship/amarr/frigate/af3/effects/af3_t1_lineflow_01a.gr2
 dx9/model/ship/amarr/frigate/af3/effects/af3_t1_lineflow_02a.gr2
+dx9/model/ship/amarr/frigate/af7/af7_t1.gr2
+dx9/model/ship/amarr/frigate/af7/af7_t1_a.dds
+dx9/model/ship/amarr/frigate/af7/af7_t1_d.dds
+dx9/model/ship/amarr/frigate/af7/af7_t1_g.dds
+dx9/model/ship/amarr/frigate/af7/af7_t1_m.dds
+dx9/model/ship/amarr/frigate/af7/af7_t1_n.dds
+dx9/model/ship/amarr/frigate/af7/af7_t1_p3.dds
+dx9/model/ship/amarr/frigate/af7/af7_t1_r.dds
+dx9/model/ship/amarr/frigate/af7/effect/af7_t1_electroflow_01a.gr2
+dx9/model/ship/amarr/frigate/af7/effect/af7_t1_flowgrid_01a.gr2
+dx9/model/ship/amarr/frigate/af7/effect/af7_t1_flowgrid_01b.gr2
+dx9/model/ship/amarr/frigate/af7/effect/af7_t1_fx_01a.black
+dx9/model/ship/amarr/frigate/af7/effect/af7_t1_gridmask_01a.dds
+dx9/model/ship/amarr/frigate/af7/effect/af7_t1_vent_geo_01a.gr2
+dx9/model/ship/amarr/frigate/af7/effect/af7_t1_vent_geo_01b.gr2
 dx9/model/ship/booster/volumetrictrail.gr2
 dx9/model/ship/caldari/battleship/cb1/cb1_t1.gr2
 dx9/model/ship/caldari/battleship/cb1/cb1_t1_a.dds
@@ -248,6 +265,7 @@ dx9/model/spaceobjectfactory/factions/upwell-ship.black
 dx9/model/spaceobjectfactory/factions/upwell.black
 dx9/model/spaceobjectfactory/generic.black
 dx9/model/spaceobjectfactory/hulls/af3_t1.black
+dx9/model/spaceobjectfactory/hulls/af7_t1.black
 dx9/model/spaceobjectfactory/hulls/cb1_t1.black
 dx9/model/spaceobjectfactory/hulls/cm1_t1.black
 dx9/model/spaceobjectfactory/hulls/conc1_t2b.black
@@ -440,6 +458,7 @@ texture/fx/caustics/caustic_01b.dds
 texture/fx/caustics/caustic_01d.dds
 texture/fx/caustics/caustic_01e.dds
 texture/fx/caustics/caustic_01f.dds
+texture/fx/caustics/caustic_01g.dds
 texture/fx/caustics/caustic_02.dds
 texture/fx/caustics/caustic_03b.dds
 texture/fx/caustics/caustic_03b2.dds
@@ -488,6 +507,7 @@ texture/fx/gradients/gradientblueish_01b.dds
 texture/fx/gradients/holohole_01a.dds
 texture/fx/gradients/horizontal_top_01.dds
 texture/fx/gradients/kupitek_01a.dds
+texture/fx/gradients/lasergradient_01c.dds
 texture/fx/gradients/lasergradient_01m.dds
 texture/fx/gradients/linear_horizontal_03b.dds
 texture/fx/gradients/linear_vertical_01.dds
@@ -531,6 +551,7 @@ texture/fx/logo/logomask_1px_border.dds
 texture/fx/misc/rgb_01a.dds
 texture/fx/motionparticles/mparticle_smokeedges_01a.dds
 texture/fx/noise/noise_01.dds
+texture/fx/pattern/square_01a.dds
 texture/fx/smoke/smoke_atlas_01.dds
 texture/fx/smoke/smoke_caustic_01.dds
 texture/fx/spots/spot_02.dds

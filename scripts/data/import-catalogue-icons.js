@@ -12,7 +12,7 @@ const root = path.resolve(__dirname, '../..');
 const folder = 'assets/icons/modules/info';
 const destination = path.join(root, folder);
 const importedFolder = path.join(destination, 'catalogue');
-const archivedFolder = path.join(root, '_sources/archived-artwork/remaining-raster-before-webp', folder);
+const archivedFolder = path.join(root, 'assets/originals/archived-artwork/remaining-raster-before-webp', folder);
 const resFiles = path.resolve(clientCache, 'ResFiles');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const resourceFiles = new Map();

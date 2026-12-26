@@ -4,6 +4,13 @@
 
 ## TODO
 
+### Ship breadcrumbs for v1.0.7
+
+- [ ] Filter the ship catalog by the selected breadcrumb level. For **Ships › Amarr Empire › Frigate › Magnate**, verify each link independently, then repeat with another faction and hull type.
+  - **Ships** clears both filters and shows all ships across all factions and hull types.
+  - **Amarr Empire** keeps the faction and clears the hull type, showing all Amarr Empire ships.
+  - **Frigate** keeps both filters and shows only Amarr Empire frigates.
+
 ### Combat Map for v1.0.6
 
 - [x] Add a region view through the system context menu, with stargate connections, reported kill hotspots, and a return to the full map.
