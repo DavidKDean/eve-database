@@ -4,7 +4,7 @@
 
 ## Browser release checks
 
-After `npm ci`, run `node scripts/browser-models.js` and then `npm run test:browser -- --isolated-models` to reproduce the Windows release checks in Chrome. The first command downloads about 461 MiB into `.build/browser-models` on an empty cache. It verifies the pinned index and each file's SHA-256 and reuses verified files on later runs. The browser suite checks the cache offline and excludes the workspace resource library and EVE client.
+After `npm ci`, run `node scripts/browser-models.js` and then `npm run test:browser -- --isolated-models` to reproduce the Windows release checks in Chrome. The first command downloads about 528 MiB into `.build/browser-models` on an empty cache. It verifies the pinned index and each file's SHA-256 and reuses verified files on later runs. The browser suite checks the cache offline and excludes the workspace resource library and EVE client.
 
 Run one graphics-heavy Chrome suite at a time. On software WebGL, competing draws can cause Chrome to skip intermediate frames during short camera animations.
 
