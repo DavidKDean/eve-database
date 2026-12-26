@@ -143,14 +143,8 @@ function startCharacterProfiles() {
 
   function renderSignIn() {
     const linked = Boolean(activeLinkedProfile());
-    signInHint.hidden = !characterBridge || (linked && !signInPurpose);
-    signInHint.textContent = signInPurpose === 'location'
-      ? 'Authorize EVE to show your current system and docked station and start routes from your location on the Map.'
-      : signInPurpose === 'route'
-      ? 'Sign in with EVE to allow waypoint updates. You’ll review the route before sending it.'
-      : signInPurpose === 'write'
-      ? 'Sign in as the selected pilot to update their EVE permissions.'
-      : 'Connect an EVE pilot to authorize skills, training queue, implants, and saved fittings in one sign-in.';
+    signInHint.hidden = !characterBridge;
+    signInHint.textContent = 'One EVE sign-in covers skills, training queue, implants, saved fittings, current location, and waypoints. You’ll review and confirm each route before sending it to EVE.';
     connect.textContent = signInPurpose ? 'Authorize EVE Character' :
       linked ? 'Connect Another Character' : 'Connect EVE Character';
     connect.className = linked && !signInPurpose ? 'quiet-button' : 'primary-button';
@@ -209,7 +203,8 @@ function startCharacterProfiles() {
     }).join('');
     renderSignIn();
     refresh.hidden = !linked;
-    updatePermissions.hidden = !linked || Boolean(linked.canReadImplants && linked.canReadFittings && linked.canWriteFittings);
+    updatePermissions.hidden = !linked || Boolean(linked.canReadImplants && linked.canReadFittings &&
+      linked.canWriteFittings && linked.canReadLocation && linked.canWriteWaypoints);
     remove.hidden = !linked;
     if (!linked) {
       portrait.removeAttribute('src');
@@ -263,9 +258,7 @@ function startCharacterProfiles() {
         load: () => characterBridge.load(),
         connect: () => characterBridge.connect({
           clientId,
-          expectedPilotId: authorizationPilotId ?? expectedPilotId,
-          requestWaypoints: signInPurpose === 'route',
-          requestLocation: signInPurpose === 'location'
+          expectedPilotId: authorizationPilotId ?? expectedPilotId
         }),
         refresh: () => characterBridge.refresh(activeProfileId.slice(4)),
         disconnect: () => characterBridge.disconnect(activeProfileId.slice(4))

@@ -231,9 +231,12 @@ async function exerciseBrowser(origin, entry, sandbox, calls, missingResources) 
       window.eveCharacters = {
         load: () => api('load'), refresh: id => api('refresh', id),
         connect: options => api('load').then(result => {
+          if (options.expectedPilotId == null) {
+            return { error: 'Sign-in canceled' };
+          }
           const pilot = result.data.profiles.find(item => item.id === options.expectedPilotId);
-          if (!pilot || !(options.requestWaypoints || options.requestLocation)) return { error: 'Unexpected sign-in' };
-          pilot.canReadLocation = options.requestLocation;
+          if (!pilot) return { error: 'Unexpected sign-in' };
+          pilot.canReadLocation = true;
           pilot.canWriteWaypoints = true;
           return { data: { ...result.data, connectedId: pilot.id } };
         }),
@@ -380,6 +383,10 @@ async function exerciseBrowser(origin, entry, sandbox, calls, missingResources) 
     await click('#install-model-packs');
     await ready("window.confirmedPlan === 'fixture'", 'confirmed model pack update');
     await ready("document.querySelector('#check-model-packs').textContent === 'Update model pack'", 'installed model pack action');
+    await click('#connect-eve-character');
+    await ready("document.querySelector('#character-profile-status').textContent === 'Sign-in canceled'", 'simulated character sign-in');
+    assert.match(await evaluate("document.querySelector('#character-sign-in-hint').textContent"), /location.*waypoints.*confirm/i);
+    assert.deepEqual(await evaluate('window.routeRequests'), [], 'Connecting a pilot never sends a route');
     assert.equal(await evaluate("document.querySelector('#character-profiles .profile-heading form[method=dialog]')"), null);
     await click('#character-profiles-title');
     assert.equal(await evaluate("document.querySelector('#character-profiles').open"), true);
@@ -1028,19 +1035,26 @@ async function exerciseBrowser(origin, entry, sandbox, calls, missingResources) 
     assert.match(await evaluate("document.querySelector('#character-sign-in-hint').textContent"), /waypoint/i);
     await click('#connect-eve-character');
     await visible('[data-route-review][open]');
+    assert.deepEqual(await evaluate('window.routeRequests'), [], 'Approving permissions opens review without sending');
     assert.equal(await evaluate("document.querySelector('[data-route-pilot]').textContent"), 'Test pilot 90000771');
+    // Location may resolve before or after the first review opens. The open review stays stable.
+    const includeStart = '[data-route-review] [name=includeStart]';
+    if (!await evaluate("document.querySelector('[data-route-review] [name=includeStart]').checked")) await click(includeStart);
     assert.deepEqual(await previewNames(), plannedStops, 'Send the ordered stops, not every gate');
     assert.ok(await evaluate("document.querySelector('[data-route-confirm]').disabled"), 'Require a deliberate route choice');
     await click('[data-route-cancel]');
     assert.deepEqual(await evaluate('window.routeRequests'), []);
+    await visible('[data-pilot-system] button');
+    assert.equal(await evaluate("document.querySelector('[data-location-action]').textContent"), 'Refresh', 'One sign-in covers location and waypoints');
     for (const mode of ['append', 'replace']) {
       await click(reviewButton);
       await visible('[data-route-review][open]');
       assert.ok(await evaluate("document.querySelector('[data-route-confirm]').disabled"));
-      if (mode === 'append') await click('[data-route-review] [name=includeStart]');
+      if (mode === 'replace') await click(includeStart);
       const stops = mode === 'append' ? plannedStops.slice(1) : plannedStops;
       assert.deepEqual(await previewNames(), stops);
       await click(`[data-route-review] [value="${mode}"]`);
+      assert.equal(await evaluate('window.routeRequests.length'), mode === 'append' ? 0 : 1, 'Selecting a route mode waits for confirmation');
       await click('[data-route-confirm]');
       await ready("!document.querySelector('[data-route-review]').open", 'route accepted by fixture');
       assert.match(await evaluate("document.querySelector('[data-route-result]').textContent"), /EVE accepted/);
@@ -1075,12 +1089,6 @@ async function exerciseBrowser(origin, entry, sandbox, calls, missingResources) 
     }
     await click('[data-combat-clear-route]');
     const followToggle = '[data-follow-pilot]';
-    assert.ok(await evaluate("document.querySelector('[data-follow-pilot]').parentElement.hidden"), 'Following requires location permission');
-    await click('[data-location-action]');
-    await visible('#character-profiles[open]');
-    assert.match(await evaluate("document.querySelector('#character-sign-in-hint').textContent"), /location/i);
-    await click('#connect-eve-character');
-    await visible('[data-pilot-system] button');
     assert.equal(await evaluate('window.locationPilotId'), '90000771');
     assert.match(await evaluate("document.querySelector('[data-location-status]').textContent"), /Caldari Navy Assembly Plant/);
     await evaluate("document.querySelector('[data-combat-search] input').value = 'Amarr';document.querySelector('[data-combat-search]').requestSubmit()");

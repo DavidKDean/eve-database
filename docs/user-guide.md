@@ -4,7 +4,7 @@
 
 ## Character profiles
 
-In the desktop or local browser app, click **Profiles → Connect EVE Character**. Sign in with CCP, choose a pilot, and approve skills, training queue, active implants, and saved fittings access together. Repeat to connect more pilots. Choose **Update EVE Permissions** for a previously linked pilot with limited access.
+Open **Settings → Connect EVE Character**, sign in with CCP, and choose a pilot. One approval covers skills, training queue, active implants, saved fittings, current location, and waypoint updates. Repeat for each pilot. For an older connection, select the pilot and choose **Update EVE Permissions** once. You can cancel without disconnecting the pilot.
 
 Imported skill levels follow ESI's active levels for ship unlocks and mastery. **Refresh** loads the latest character data. The last successful sync remains available offline.
 
@@ -16,7 +16,7 @@ Connect a pilot and open **Skills → Skill Training** to set target levels. Eac
 
 Open **Fitting** or choose **Fit Ship** on a hull's page. Save fits locally, check slot and hardpoint limits, and copy or paste English EFT fits using EVE's clipboard format. The builder also checks rig size, calibration, and subsystem slots.
 
-**Import Saved Fits from EVE** loads fits saved by your linked pilot. The EVE Developer Portal configuration for character sign-in must enable `esi-skills.read_skills.v1`, `esi-skills.read_skillqueue.v1`, `esi-clones.read_implants.v1`, `esi-fittings.read_fittings.v1`, and `esi-fittings.write_fittings.v1`.
+**Import Saved Fits from EVE** loads fits saved by your linked pilot. The EVE Developer Portal configuration for character sign-in must enable `esi-skills.read_skills.v1`, `esi-skills.read_skillqueue.v1`, `esi-clones.read_implants.v1`, `esi-fittings.read_fittings.v1`, `esi-fittings.write_fittings.v1`, `esi-location.read_location.v1`, and `esi-ui.write_waypoint.v1`.
 
 The offline skill and fitting reference uses [CCP's Static Data Export](https://developers.eveonline.com/docs/services/static-data/). To refresh it, download the `groups`, `types`, `typeDogma`, `dogmaAttributes`, `dogmaEffects`, and `cloneGrades` JSONL tables from the same release, then run `node scripts/data/update-planning-data.js <table-directory> <release-id>`.
 
@@ -24,13 +24,13 @@ The offline skill and fitting reference uses [CCP's Static Data Export](https://
 
 ### Pilot location
 
-Under Map search, choose **Enable location** and authorize the active pilot with EVE (`esi-location.read_location.v1`). Map opens centered on the active pilot’s system when location is available. A gold pin marks the pilot independently of the selected system. Click the pin or its offscreen arrow to return to the pilot. Check **Follow pilot** to center on the pilot now and after each system jump. After a jump, the Map pans smoothly to your new system while keeping your zoom, rotation, and tilt. Drag or zoom to interrupt the pan. If you prefer reduced motion in your system settings, the Map recenters immediately. The Map remembers the setting. While you stay in the same system, you can browse freely without refreshes moving the camera. The panel shows the station name when docked at an NPC station, a docking status in a player structure, or **In space**. The Map refreshes the location every 15 seconds while visible. Use **Refresh** to check again.
+Map opens centered on the active pilot’s system when location is available. A gold pin marks the pilot independently of the selected system. Click the pin or its offscreen arrow to return to the pilot. Check **Follow pilot** to center on the pilot now and after each system jump. After a jump, the Map pans smoothly to your new system while keeping your zoom, rotation, and tilt. Drag or zoom to interrupt the pan. If you prefer reduced motion in your system settings, the Map recenters immediately. The Map remembers the setting. While you stay in the same system, you can browse freely without refreshes moving the camera. The panel shows the station name when docked at an NPC station, a docking status in a player structure, or **In space**. The Map refreshes the location every 15 seconds while visible. Use **Refresh** to check again.
 
 Choose **Options → Set route end** to plan from your pilot’s current system. The start follows the pilot as they jump. Choose **Set route start** first for a fixed departure, or to plan without location access. Use **Clear route** to start over.
 
 ### Send a route to EVE
 
-Add any waypoints in travel order. With your pilot logged in to the EVE client, choose **Send route to EVE** next to **Clear route**. The first time you send, approve waypoint access for that character. The EVE developer application must have the `esi-ui.write_waypoint.v1` scope enabled.
+Add any waypoints in travel order. With your pilot logged in to the EVE client, choose **Send route to EVE** next to **Clear route**. This opens a review. Approving permissions or opening the review never changes your in-game route.
 
 Check the character and ordered stops. The review skips the starting system by default when you’re already there. **Replace current route** clears the in-game waypoints on the first request. **Append to current route** adds the stops after your existing ones. Confirm with **Send route to EVE**. EVE calculates the jumps between stops using its own route settings.
 

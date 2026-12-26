@@ -288,7 +288,7 @@ function registerCharacterProfiles(isAppFrame) {
     }
   }
 
-  async function connect({ clientId, expectedPilotId, requestWaypoints, requestLocation }, launch) {
+  async function connect({ clientId, expectedPilotId }, launch) {
     if (typeof clientId !== 'string' || !/^[a-z\d]{32}$/i.test(clientId)) {
       throw new CharacterError('EVE sign-in is unavailable. The configured Client ID is invalid.');
     }
@@ -304,10 +304,7 @@ function registerCharacterProfiles(isAppFrame) {
     try {
       const metadata = await getSsoMetadata();
       const url = new URL(metadata.authorization_endpoint);
-      const requestedScopes = [...scopes, implantReadScope, fittingReadScope, fittingWriteScope];
-      const linked = store.characters.find(item => item.profile.id === expectedPilotId);
-      if (requestWaypoints === true || linked?.profile.canWriteWaypoints) requestedScopes.push(waypointWriteScope);
-      if (requestLocation === true || linked?.profile.canReadLocation) requestedScopes.push(locationReadScope);
+      const requestedScopes = [...scopes, implantReadScope, fittingReadScope, fittingWriteScope, locationReadScope, waypointWriteScope];
       url.search = new URLSearchParams({
         response_type: 'code', client_id: clientId, redirect_uri: redirect.href, scope: requestedScopes.join(' '), state,
         code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256'
@@ -323,10 +320,10 @@ function registerCharacterProfiles(isAppFrame) {
       if (!token.canReadFittings || !token.canWriteFittings || !token.canReadImplants) {
         throw new CharacterError('Approve active implant access and read and write access to saved fittings in EVE.');
       }
-      if (requestWaypoints === true && !token.canWriteWaypoints) {
+      if (!token.canWriteWaypoints) {
         throw new CharacterError('Approve autopilot waypoint access for this pilot in EVE.');
       }
-      if (requestLocation === true && !token.canReadLocation) {
+      if (!token.canReadLocation) {
         throw new CharacterError('Approve location access for this pilot in EVE.');
       }
       locationSession = undefined;
