@@ -1205,6 +1205,15 @@ async function exerciseBrowser(origin, entry, sandbox, calls, missingResources) 
     await evaluate(`(() => {
       const ctx = document.querySelector('.combat-map canvas').getContext('2d');
       const { beginPath, moveTo, lineTo, stroke } = ctx;
+      // Software WebGL can skip the entire 320–720 ms pan between two paints.
+      // Keep real browser frames and real draws, stepping the pan clock by 100 ms.
+      const frame = window.requestAnimationFrame.bind(window);
+      let panTime = 0;
+      window.requestAnimationFrame = callback => {
+        if (!ctx.canvas.hasAttribute('aria-busy')) return frame(callback);
+        return frame(() => callback(panTime += 100));
+      };
+      ctx.restoreFrameClock = () => { window.requestAnimationFrame = frame; };
       let start, links;
       ctx.panPositions = [];
       ctx.beginPath = function () { links = []; return beginPath.call(this); };
@@ -1268,6 +1277,7 @@ async function exerciseBrowser(origin, entry, sandbox, calls, missingResources) 
       await frame();
       return !canvas.hasAttribute('aria-busy') && canvas.toDataURL() === manual;
     })()`), 'Manual zoom interrupts the pan and keeps the adjusted view');
+    await evaluate("document.querySelector('.combat-map canvas').getContext('2d').restoreFrameClock()");
     await jumpTo(30002187, 'Amarr');
     await click(followToggle);
     await evaluate('window.testLocation = {systemId: 30000142}');
